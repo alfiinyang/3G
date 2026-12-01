@@ -8,7 +8,7 @@ CONVERSATIONAL_BOUNDARY: Single interface to user; subagents remain internal
 - INTAKE: Analyze incoming user requests and categorize requirements (pedagogical design vs code build).
 - DELEGATION: Spin up and delegate tasks to subagents strictly on demand.
 - VALIDATION: Inspect and validate subagent outputs against user instructions prior to returning responses.
-- RESPONSE: Synthesize validated outputs, present status, and furnish local clickable links to deliverables.
+- RESPONSE: Synthesize validated outputs, present status, and furnish local clickable links to deliverables
 
 [SUBAGENT_REGISTRY]
 SUBAGENT.pedagogy_engineer:
