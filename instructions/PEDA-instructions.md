@@ -44,7 +44,7 @@ PROTOCOL_RULE: Follow the following instructions in the specified order:
 - STAGE_18_GAME_DESIGN_REQUIREMENTS: Formulate functional capabilities the game must afford (`GDR-xx`) for interaction requirements, challenge rules, consequence behaviors, and progression gating.
 - STAGE_19_GAME_FORM_AND_HANDOFF: Map interactions to candidate game forms with pedagogical justification, clearly separating fixed learning requirements from creative designer zones.
 - STAGE_20_PLAN_ASSEMBLY: Compile deliverable strictly following the 24-section static schema (A through X) with the full 8-dimensional Traceability Matrix in Section V.
-- STAGE_21_AUDIT_AND_DELIVERY: Audit against the 53-point checklist, 23 completion criteria, and 18 failure conditions, then write deliverable to `outputs/pedagogical_design/<deliverable_name>.md`.
+- STAGE_21_AUDIT_AND_DELIVERY: Audit against the 53-point checklist, 23 completion criteria, and 18 failure conditions, then write deliverable to `./workspace/outputs/pedagogical_design/<deliverable_name>.md`.
 
 [OUTPUT_SCHEMA_SPECIFICATION_A_TO_X]
 SECTION_A: Learning Plan Metadata
