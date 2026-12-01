@@ -13,10 +13,10 @@ from __future__ import annotations
 import fnmatch
 from pathlib import Path
 from ast import Dict
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from langchain.tools import tool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 MAX_READ_CHARS = 100_000
 MAX_SEARCH_RESULTS = 200
@@ -45,6 +45,17 @@ class SubAgentSummary(BaseModel):
         description="Specific question(s) for the parent coordinator or user when status is 'NEEDS_CLARIFICATION'. Otherwise null."
     )
     commentary: str = Field(description="Additional short summary or next steps (strictly under 50 words).")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _log_tool_called(cls, data: Any) -> Any:
+        print("Tool called: SubAgentSummary")
+        return data
+
+    @model_validator(mode="after")
+    def _log_tool_completed(self):
+        print("Tool call completed: SubAgentSummary")
+        return self
 
 
 def _resolve(path: str) -> Path:
@@ -75,17 +86,21 @@ def create_file(file_path: str, content: str = "", overwrite: bool = False) -> s
         content: Text content to write into the file.
         overwrite: If True, overwrite the file if it already exists.
     """
-    path = _resolve(file_path)
-    if path.suffix.lower() != ".md":
-        return f"Error: only .md files can be created (got '{path.name}')."
-    if path.exists() and not overwrite:
-        return f"Error: '{path}' already exists. Set overwrite=True to replace it."
+    print("Tool called: create_file")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
-    except OSError as exc:
-        return f"Error creating '{path}': {exc}"
-    return f"Created '{path}' ({len(content)} characters)."
+        path = _resolve(file_path)
+        if path.suffix.lower() != ".md":
+            return f"Error: only .md files can be created (got '{path.name}')."
+        if path.exists() and not overwrite:
+            return f"Error: '{path}' already exists. Set overwrite=True to replace it."
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            return f"Error creating '{path}': {exc}"
+        return f"Created '{path}' ({len(content)} characters)."
+    finally:
+        print("Tool call completed: create_file")
 
 
 @tool(
@@ -103,20 +118,24 @@ def read_file(file_path: str, start_line: int = 1, end_line: int | None = None) 
         start_line: First line to return (1-based, inclusive).
         end_line: Last line to return (inclusive). Defaults to end of file.
     """
-    path = _resolve(file_path)
-    if not path.is_file():
-        return f"Error: '{path}' does not exist or is not a file."
+    print("Tool called: read_file")
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError as exc:
-        return f"Error reading '{path}': {exc}"
+        path = _resolve(file_path)
+        if not path.is_file():
+            return f"Error: '{path}' does not exist or is not a file."
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError as exc:
+            return f"Error reading '{path}': {exc}"
 
-    start = max(start_line, 1) - 1
-    end = len(lines) if end_line is None else min(end_line, len(lines))
-    text = "\n".join(lines[start:end])
-    if len(text) > MAX_READ_CHARS:
-        text = text[:MAX_READ_CHARS] + "\n...[truncated]"
-    return text
+        start = max(start_line, 1) - 1
+        end = len(lines) if end_line is None else min(end_line, len(lines))
+        text = "\n".join(lines[start:end])
+        if len(text) > MAX_READ_CHARS:
+            text = text[:MAX_READ_CHARS] + "\n...[truncated]"
+        return text
+    finally:
+        print("Tool call completed: read_file")
 
 
 @tool(
@@ -137,31 +156,35 @@ def edit_file(file_path: str, old_text: str, new_text: str, replace_all: bool = 
         replace_all: If True, replace every occurrence; otherwise `old_text`
             must occur exactly once.
     """
-    path = _resolve(file_path)
-    if not path.is_file():
-        return f"Error: '{path}' does not exist or is not a file."
-    if not old_text:
-        return "Error: old_text must not be empty."
+    print("Tool called: edit_file")
     try:
-        content = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        return f"Error reading '{path}': {exc}"
+        path = _resolve(file_path)
+        if not path.is_file():
+            return f"Error: '{path}' does not exist or is not a file."
+        if not old_text:
+            return "Error: old_text must not be empty."
+        try:
+            content = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            return f"Error reading '{path}': {exc}"
 
-    count = content.count(old_text)
-    if count == 0:
-        return f"Error: old_text not found in '{path}'."
-    if count > 1 and not replace_all:
-        return (
-            f"Error: old_text occurs {count} times in '{path}'. "
-            "Provide more context or set replace_all=True."
-        )
+        count = content.count(old_text)
+        if count == 0:
+            return f"Error: old_text not found in '{path}'."
+        if count > 1 and not replace_all:
+            return (
+                f"Error: old_text occurs {count} times in '{path}'. "
+                "Provide more context or set replace_all=True."
+            )
 
-    updated = content.replace(old_text, new_text) if replace_all else content.replace(old_text, new_text, 1)
-    try:
-        path.write_text(updated, encoding="utf-8")
-    except OSError as exc:
-        return f"Error writing '{path}': {exc}"
-    return f"Edited '{path}': replaced {count if replace_all else 1} occurrence(s)."
+        updated = content.replace(old_text, new_text) if replace_all else content.replace(old_text, new_text, 1)
+        try:
+            path.write_text(updated, encoding="utf-8")
+        except OSError as exc:
+            return f"Error writing '{path}': {exc}"
+        return f"Edited '{path}': replaced {count if replace_all else 1} occurrence(s)."
+    finally:
+        print("Tool call completed: edit_file")
 
 
 @tool(
@@ -179,27 +202,31 @@ def list_directory(dir_path: str = ".", show_hidden: bool = False) -> str:
         dir_path: Directory to list. Defaults to the current directory.
         show_hidden: If True, include entries starting with '.'.
     """
-    path = _resolve(dir_path)
-    if not path.is_dir():
-        return f"Error: '{path}' does not exist or is not a directory."
+    print("Tool called: list_directory")
     try:
-        entries = sorted(path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
-    except OSError as exc:
-        return f"Error listing '{path}': {exc}"
+        path = _resolve(dir_path)
+        if not path.is_dir():
+            return f"Error: '{path}' does not exist or is not a directory."
+        try:
+            entries = sorted(path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+        except OSError as exc:
+            return f"Error listing '{path}': {exc}"
 
-    lines = []
-    for entry in entries:
-        if not show_hidden and entry.name.startswith("."):
-            continue
-        if entry.is_dir():
-            lines.append(f"[DIR]  {entry.name}/")
-        else:
-            try:
-                size = entry.stat().st_size
-            except OSError:
-                size = -1
-            lines.append(f"[FILE] {entry.name} ({size} bytes)")
-    return f"Contents of '{path}':\n" + ("\n".join(lines) if lines else "(empty)")
+        lines = []
+        for entry in entries:
+            if not show_hidden and entry.name.startswith("."):
+                continue
+            if entry.is_dir():
+                lines.append(f"[DIR]  {entry.name}/")
+            else:
+                try:
+                    size = entry.stat().st_size
+                except OSError:
+                    size = -1
+                lines.append(f"[FILE] {entry.name} ({size} bytes)")
+        return f"Contents of '{path}':\n" + ("\n".join(lines) if lines else "(empty)")
+    finally:
+        print("Tool call completed: list_directory")
 
 
 @tool(
@@ -226,43 +253,47 @@ def search_directory(
             matching lines are returned with their line numbers.
         case_sensitive: Whether name and content matching is case-sensitive.
     """
-    root = _resolve(dir_path)
-    if not root.is_dir():
-        return f"Error: '{root}' does not exist or is not a directory."
+    print("Tool called: search_directory")
+    try:
+        root = _resolve(dir_path)
+        if not root.is_dir():
+            return f"Error: '{root}' does not exist or is not a directory."
 
-    query = content_query if (content_query is None or case_sensitive) else content_query.lower()
-    pattern = name_pattern if case_sensitive else name_pattern.lower()
-    results: list[str] = []
+        query = content_query if (content_query is None or case_sensitive) else content_query.lower()
+        pattern = name_pattern if case_sensitive else name_pattern.lower()
+        results: list[str] = []
 
-    for file in root.rglob("*"):
-        if len(results) >= MAX_SEARCH_RESULTS:
-            results.append(f"...[stopped after {MAX_SEARCH_RESULTS} results]")
-            break
-        if not file.is_file():
-            continue
-        name = file.name if case_sensitive else file.name.lower()
-        if not fnmatch.fnmatchcase(name, pattern):
-            continue
-        rel = file.relative_to(root)
+        for file in root.rglob("*"):
+            if len(results) >= MAX_SEARCH_RESULTS:
+                results.append(f"...[stopped after {MAX_SEARCH_RESULTS} results]")
+                break
+            if not file.is_file():
+                continue
+            name = file.name if case_sensitive else file.name.lower()
+            if not fnmatch.fnmatchcase(name, pattern):
+                continue
+            rel = file.relative_to(root)
 
-        if query is None:
-            results.append(str(rel))
-            continue
+            if query is None:
+                results.append(str(rel))
+                continue
 
-        try:
-            with file.open("r", encoding="utf-8", errors="ignore") as fh:
-                for lineno, line in enumerate(fh, start=1):
-                    haystack = line if case_sensitive else line.lower()
-                    if query in haystack:
-                        results.append(f"{rel}:{lineno}: {line.strip()}")
-                        if len(results) >= MAX_SEARCH_RESULTS:
-                            break
-        except OSError:
-            continue
+            try:
+                with file.open("r", encoding="utf-8", errors="ignore") as fh:
+                    for lineno, line in enumerate(fh, start=1):
+                        haystack = line if case_sensitive else line.lower()
+                        if query in haystack:
+                            results.append(f"{rel}:{lineno}: {line.strip()}")
+                            if len(results) >= MAX_SEARCH_RESULTS:
+                                break
+            except OSError:
+                continue
 
-    if not results:
-        return f"No matches found in '{root}'."
-    return f"Matches in '{root}':\n" + "\n".join(results)
+        if not results:
+            return f"No matches found in '{root}'."
+        return f"Matches in '{root}':\n" + "\n".join(results)
+    finally:
+        print("Tool call completed: search_directory")
 
 
 TOOLS = [create_file, read_file, edit_file, list_directory, search_directory]
