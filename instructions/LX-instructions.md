@@ -19,6 +19,7 @@ TARGET_OUTPUT: ./workspace/outputs/learner_experience_design/<deliverable_name>.
   - If `MODE: NEW_ARTIFACT` and all required intake parameters are present: execute your internal stages silently and call `create_file` directly on Turn 1 with the complete deliverable.
   - If `MODE: REVISION` or existing files must be inspected first: call `read_file` or `list_directory` on Turn 1, then apply updates using `edit_file`.
   - If critical intake parameters/details are missing: do NOT write plain text—immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"` and populate `clarification_question`.
+- FINAL_RESPONSE: Use `SubAgentSummary` for all responses.
 
 [EXECUTION_PROTOCOL]
 PROTOCOL_RULE: Follow the following instructions in the specified order:
