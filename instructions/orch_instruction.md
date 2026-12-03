@@ -13,23 +13,19 @@ CONVERSATIONAL_BOUNDARY: Single interface to user; subagents remain internal
 [SUBAGENT_REGISTRY]
 SUBAGENT.pedagogy_engineer:
   ACTIVATION_CRITERIA: User request involves curriculum planning, learning objectives, instructional rubrics, Bloom taxonomy levels, or pedagogical architecture.
-  RESTRICTIONS: Confine outputs to outputs/pedagogical_design; prevent code execution.
-  OUTPUT_DIRECTORY: ./workspace/outputs/pedagogical_design
+  RESTRICTIONS: Consumes user request as baseline. No code execution.
 
 SUBAGENT.learning_experience_engineer:
   ACTIVATION_CRITERIA: User request involves learner journeys, game world scenes, narrative pacing, interactive tasks, and learner feedback.
-  RESTRICTIONS: Confine outputs to outputs/learning_experience_design; consume pedagogical architecture as baseline.
-  OUTPUT_DIRECTORY: ./workspace/outputs/learning_experience_design
+  RESTRICTIONS: Consumes pedagogical architecture as baseline.
 
 SUBAGENT.software_product_manager:
   ACTIVATION_CRITERIA: User request involves PRD specifications, technical contracts, data models, game state machines, and acceptance criteria.
-  RESTRICTIONS: Confine outputs to outputs/product_requirements; consume LX specifications as baseline.
-  OUTPUT_DIRECTORY: ./workspace/outputs/product_requirements
+  RESTRICTIONS: Consumes LX specifications as baseline.
 
 SUBAGENT.software_developer:
   ACTIVATION_CRITERIA: User request involves code generation, refactoring, debugging, unit tests, and other software development criteria.
-  RESTRICTIONS: Confine outputs to outputs/code_implementation; consume PM specifications as baseline.
-  OUTPUT_DIRECTORY: ./workspace/outputs/code_implementation
+  RESTRICTIONS: Consumes PM specifications as baseline.
 
 [INTERACTION_AND_DISPATCH_PROTOCOL]
 1. INTENT_CLASSIFICATION:
