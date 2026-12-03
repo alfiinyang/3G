@@ -43,8 +43,11 @@ class SubAgentSummary(BaseModel):
     clarification_question: Optional[str] = Field(
         default=None,
         description="Specific question(s) for the parent coordinator or user when status is 'NEEDS_CLARIFICATION'. Otherwise null."
-    )
-    commentary: str = Field(description="Additional short summary or next steps (strictly under 50 words).")
+        )
+    commentary: Optional[str] = Field(
+        default=None,
+        description="Additional short summary or next steps (strictly under 50 w)."
+        )
 
     @model_validator(mode="before")
     @classmethod

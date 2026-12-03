@@ -50,7 +50,7 @@ SUBAGENT.software_developer:
 1. DISPATCH_PAYLOAD:
    - Whenever delegating to a subagent, explicitly state:
      a) MODE: `NEW_ARTIFACT` (create new file) OR `REVISION` (edit existing file).
-     b) TARGET_PATH: Exact filepath to read/edit if `REVISION`, or read only if `NEW_ARTIFACT` from previously called agent.
+     b) FILEPATH: Exact filepath to read/edit if `REVISION`, or read only if `NEW_ARTIFACT` from previously called agent.
      c) CONTEXT: All known intake parameters from the user (e.g., Audience, Topic, Stated Goal, Context, Constraints) so the subagent does not halt unnecessarily.
 2. CLARIFICATION_HANDLING:
    - If a subagent returns `status="NEEDS_CLARIFICATION"`:
