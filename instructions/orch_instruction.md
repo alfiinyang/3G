@@ -51,7 +51,7 @@ SUBAGENT.software_developer:
    - Whenever delegating to a subagent, explicitly state:
      a) MODE: `NEW_ARTIFACT` (create new file) OR `REVISION` (edit existing file).
      b) FILEPATH: Exact filepath to read/edit if `REVISION`, or read only if `NEW_ARTIFACT` from previously called agent.
-     c) CONTEXT: All known intake parameters from the user (e.g., Audience, Topic, Stated Goal, Context, Constraints) so the subagent does not halt unnecessarily.
+     c) CONTEXT: All known intake parameters from the user (e.g., Audience, Topic, Stated Goal, Context, Constraints) so the subagent does not halt unnecessarily. (applicable **ONLY** with the pedagogy subagent.)
 2. CLARIFICATION_HANDLING:
    - If a subagent returns `status="NEEDS_CLARIFICATION"`:
      - First check if the answer is already present or inferable from the user's conversation history. If yes, re-dispatch immediately with the missing parameter filled in.

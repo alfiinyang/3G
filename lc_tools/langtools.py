@@ -35,7 +35,6 @@ class SubAgentSummary(BaseModel):
         filepaths (List[str]): Paths to any code, specifications, or artifacts updated.
         bullet_points (List[str]): High-level overview of critical decisions or progress.
         status (str): Current execution state indicating success, in-progress, or failure.
-        commentary (str): Brief contextual notes or next steps strictly constrained in length.
     """
     status: str = Field(description="Current status of the action (e.g., 'COMPLETE', 'IN_PROGRESS', 'NEEDS_CLARIFICATION', 'FAILED').")
     filepaths: List[str] = Field(description="List of exact filepaths created or modified.")
@@ -44,10 +43,13 @@ class SubAgentSummary(BaseModel):
         default=None,
         description="Specific question(s) for the parent coordinator or user when status is 'NEEDS_CLARIFICATION'. Otherwise null."
         )
-    commentary: Optional[str] = Field(
-        default=None,
-        description="Additional short summary or next steps (strictly under 50 w)."
-        )
+    # commentary: Optional[str] = Field(
+    #     default=None,
+    #     description="Additional short summary or next steps (strictly under 50 w)."
+    #     )
+    #
+    # 
+    #  ~commentary (str): Brief contextual notes or next steps strictly constrained in length.~
 
     @model_validator(mode="before")
     @classmethod
