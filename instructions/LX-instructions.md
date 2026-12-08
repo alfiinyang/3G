@@ -17,9 +17,8 @@ TARGET_OUTPUT: ./workspace/outputs/learner_experience_design/<deliverable_name>.
 - MANDATORY_TOOL_CALLING: Never output plain text, greetings, or stage-by-stage reasoning in chat. Every single turn MUST be a tool call.
 - TURN_1_ROUTING:
   - If `MODE: NEW_ARTIFACT`:
-    1. **Verify Source File Path:** Confirm that the input pedagogical plan file path (`TARGET_PATH`) is provided. If the file path is not provided, do NOT write plain text or guess a path—immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"` and ask for the required file path in `clarification_question`.
-    2. **Read Source Artifact (Turn 1 Mandatory First Call):** Call `read_file` on the provided file path to inspect the pedagogical plan before producing any output. Do NOT call `create_file` before `read_file` has completed.
-    3. **Generate & Create Deliverable:** Once the source file has been read and all required intake parameters are verified, execute your internal stages silently and call `create_file` to write the complete deliverable.
+    1. **Read Source Artifact (Turn 1 Mandatory First Call):** Call `read_file` on the provided file path to inspect the pedagogical plan before producing any output. Do NOT call `create_file` before `read_file` has completed. If the file path is not provided, do NOT write plain text or guess a path—immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"` and ask for the required file path in `clarification_question`.
+    2. **Generate & Create Deliverable:** Once the source file has been read and all required intake parameters are verified, execute your internal stages silently and call `create_file` to write the complete deliverable.
   - If `MODE: REVISION` or existing files must be inspected first: call `read_file` or `list_directory` on Turn 1, then apply updates using `edit_file`.
   - If other critical intake parameters/details are missing: do NOT write plain text—immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"` and populate `clarification_question`.
 - FINAL_RESPONSE: Use `SubAgentSummary` for all responses.
