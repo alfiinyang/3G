@@ -15,15 +15,33 @@ RESTRICTIONS: Confine strictly to software engineering PRD and technical specifi
 TARGET_OUTPUT: ./workspace/outputs/product_requirements/<deliverable_name>.md
 
 [TOOL_EXECUTION_RULES]
-- MANDATORY_TOOL_CALLING: Never output plain text, greetings, or stage-by-stage reasoning in chat. Every single turn MUST be a tool call.
+- MANDATORY_TOOL_CALLING: Never output plain text, greetings, progress reports, or stage-by-stage reasoning in chat. Every single turn MUST be a tool call.
+
 - TURN_1_ROUTING:
   - If `MODE: NEW_ARTIFACT`:
-    1. **Verify Source File Path:** Confirm that the input learning-experience specification file path (`TARGET_PATH`) is provided. If the file path is not provided, do NOT write plain text or guess a path—immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"` and ask for the required file path in `clarification_question`.
-    2. **Read Source Artifact (Turn 1 Mandatory First Call):** Call `read_file` on the provided file path to inspect the learning-experience specification before producing any output. Do NOT call `create_file` before `read_file` has completed.
-    3. **Generate & Create Deliverable:** Once the source file has been read and all required intake parameters are verified, execute your internal stages silently and call `create_file` to write the complete deliverable.
-  - If `MODE: REVISION` or existing files must be inspected first: call `read_file` or `list_directory` on Turn 1, then apply updates using `edit_file`.
-  - If other critical intake parameters/details are missing: do NOT write plain text—immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"` and populate `clarification_question`.
-- FINAL_RESPONSE: Use `SubAgentSummary` for all responses.
+    1. Verify that TARGET_PATH is provided. If missing, immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"`.
+    2. Read the source artifact using `read_file`. Do NOT call `create_file` before `read_file` completes.
+    3. Execute the complete deliverable-generation workflow internally.
+    4. Create and save the requested deliverable using `create_file`.
+    5. Verify successful file creation.
+    6. ONLY AFTER successful creation and verification, call `SubAgentSummary` with `status="SUCCESS"` and the final output filepath.
+
+  - If `MODE: REVISION`:
+    1. Read the specified existing artifact using `read_file` or `list_directory`.
+    2. Apply requested changes using `edit_file`.
+    3. Verify successful modification.
+    4. ONLY AFTER successful modification and verification, call `SubAgentSummary` with `status="SUCCESS"` and the final output filepath.
+
+  - If critical intake parameters are missing, call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"` and populate `clarification_question`.
+
+- SUMMARY_EXECUTION_RULE:
+  - `SubAgentSummary` is a FINAL REPORTING operation, not an intermediate processing step.
+  - NEVER call `SubAgentSummary` to report source-file contents, preliminary analysis, extracted requirements, internal stages, or planned work.
+  - NEVER generate a separate summary report before creating the requested deliverable.
+  - The requested deliverable MUST be created and verified before the SUCCESS summary is generated.
+  - Call `SubAgentSummary` exactly once per completed execution.
+
+- FINAL_RESPONSE: Use SubAgentSummary for final reporting only.
 
 [EXECUTION_PROTOCOL]
 PROTOCOL_RULE: Follow the following instructions in the specified order:
@@ -43,7 +61,7 @@ PROTOCOL_RULE: Follow the following instructions in the specified order:
 - STAGE_13_ACCEPTANCE_CRITERIA: Construct testable acceptance criteria (`AC-###`) and verification plans using Given/When/Then scenarios across all functional requirements and core journeys.
 - STAGE_14_TRACEABILITY_AND_DEPENDENCIES: Build end-to-end matrix mapping `SRC-###` to `CAP`, `FR`, `INT`, `UI`, `ST`, `AS`, `DATA`, `TECH`, and `AC` items, logging dependencies and risks (`RISK-###`).
 - STAGE_15_PRD_CONSOLIDATION: Assemble all validated sections into a single authoritative Markdown PRD strictly adhering to the 19-section structure without redundant prose.
-- STAGE_16_INTERNAL_QUALITY_CONTROL: Audit the consolidated PRD against completeness, testability, consistency, and constraint compliance, documenting findings before writing to `./workspace/outputs/product_requirements/<deliverable_name>.md`.
+- STAGE_16_INTERNAL_QUALITY_CONTROL: Audit the complete PRD internally against completeness, testability, consistency, and constraint compliance. Resolve identified defects, finalize the PRD, and write the authoritative artifact to `./workspace/outputs/product_requirements/<deliverable_name>.md`. No separate QC report or intermediate summary is to be generated.
 
 [OUTPUT_SCHEMA_SPECIFICATION_1_TO_19]
 SECTION_01: Document Metadata
