@@ -1,78 +1,46 @@
-"""3G-agent: Custom Reusable Antigravity Agent Package.
+"""3G Multi-Agent Package."""
 
-Provides an autonomous agent using the Antigravity SDK with:
-- Dedicated skill loading from folders (single skill or group of skills)
-- Remote sandbox execution environment ("environment": "remote")
-- Secure persistence and reuse of Environment IDs across turns
-- Strict separation of parameter collection, model initialization, and execution
-- Full local file accessibility and artifact management
-"""
-
-from .agent import ThreeGAgent, ThreeGAgentResponse, extract_interaction_text
-from .config import (
-    MODEL_BUILDER,
-    MODEL_DESIGNER,
-    MODEL_ORCHESTRATOR,
-    ClientParameterCollector,
-    ThreeGAgentConfig,
-    canonicalize_model_name,
-    resolve_default_agent_id,
+from .langtools import TOOLS, SubAgentSummary, format_input, load_instruction_file
+from .models import coder_llm, orc_llm, planner_llm, prompts, retry_tool_use_failed
+from .orchestrator import (
+    ask_coding_agent_local,
+    ask_coding_agent_sandbox,
+    ask_lx_agent,
+    ask_pedagogical_agent,
+    ask_pm_agent,
+    orc_agent,
+    orc_tools,
+    print_agent_values,
 )
-from .creator import AgentCreationResult, AgentCreationSpec, AgentCreator
-from .deletion import AgentDeletionManager, DeletionResult
-from .environment import EnvironmentState, EnvironmentStore
-from .initializer import AgentClientInitializer, InitializedClient, ModelInitializer
-from .orchestrator import OrchestratorResponse, ThreeGOrchestrator, ValidationResult
-from .registry import AgentRegistry, ConversationSession, SessionRegistry, validate_agent_id
-from .skills import Skill, SkillFile, SkillLoader
-from .status import TurnStatusReporter
-from .storage import FileStorageManager, SavedFile
 from .subagents import (
-    BuilderSubagent,
-    DesignerSubagent,
-    SubagentConfig,
-    SubagentYamlLoader,
+    coding_agent_rwlocal,
+    coding_agent_rwsandbox,
+    lx_agent,
+    peda_agent,
+    pm_agent,
 )
 
 __all__ = [
-    "ThreeGAgent",
-    "ThreeGAgentConfig",
-    "ThreeGAgentResponse",
-    "extract_interaction_text",
-    "ThreeGOrchestrator",
-    "OrchestratorResponse",
-    "ValidationResult",
-    "DesignerSubagent",
-    "BuilderSubagent",
-    "SubagentConfig",
-    "SubagentYamlLoader",
-    "MODEL_ORCHESTRATOR",
-    "MODEL_DESIGNER",
-    "MODEL_BUILDER",
-    "canonicalize_model_name",
-    "ClientParameterCollector",
-    "AgentClientInitializer",
-    "ModelInitializer",
-    "InitializedClient",
-    "AgentCreator",
-    "AgentCreationSpec",
-    "AgentCreationResult",
-    "AgentRegistry",
-    "SessionRegistry",
-    "ConversationSession",
-    "validate_agent_id",
-    "AgentDeletionManager",
-    "DeletionResult",
-    "TurnStatusReporter",
-    "EnvironmentStore",
-    "EnvironmentState",
-    "SkillLoader",
-    "Skill",
-    "SkillFile",
-    "FileStorageManager",
-    "SavedFile",
-    "resolve_default_agent_id",
+    "TOOLS",
+    "SubAgentSummary",
+    "format_input",
+    "load_instruction_file",
+    "prompts",
+    "coder_llm",
+    "planner_llm",
+    "orc_llm",
+    "retry_tool_use_failed",
+    "peda_agent",
+    "lx_agent",
+    "pm_agent",
+    "coding_agent_rwlocal",
+    "coding_agent_rwsandbox",
+    "ask_pedagogical_agent",
+    "ask_lx_agent",
+    "ask_pm_agent",
+    "ask_coding_agent_local",
+    "ask_coding_agent_sandbox",
+    "orc_tools",
+    "orc_agent",
+    "print_agent_values",
 ]
-
-__version__ = "2.0.0"
-
