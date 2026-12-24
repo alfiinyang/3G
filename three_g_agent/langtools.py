@@ -11,11 +11,14 @@ Tools:
 from __future__ import annotations
 
 import fnmatch
+import os
 from pathlib import Path
-from ast import Dict
 from typing import Any, List, Optional
 
-from langchain.tools import tool
+try:
+    from langchain.tools import tool
+except ImportError:
+    from langchain_core.tools import tool
 from pydantic import BaseModel, Field, model_validator
 
 MAX_READ_CHARS = 100_000
@@ -68,7 +71,6 @@ def _resolve(path: str) -> Path:
 
 def load_instruction_file(file_path: str) -> str:
     """Loads the text content of a system prompt or instruction file."""
-    import os
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Instruction file not found at {file_path}")
     with open(file_path, "r", encoding="utf-8") as f:

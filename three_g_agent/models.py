@@ -8,23 +8,10 @@ from langchain.agents.middleware import ModelRequest, ModelResponse, wrap_model_
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import SystemMessage
 
-from lc_tools.langtools import load_instruction_file
+from .langtools import load_instruction_file
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 INST_PATH = BASE_DIR / "instructions"
-
-
-def get_secret(env_name: str, colab_name: str) -> str | None:
-    """Fetch API key from environment variables, falling back to Google Colab userdata."""
-    val = os.getenv(env_name)
-    if val:
-        return val
-    try:
-        from google.colab import userdata  # type: ignore
-
-        return userdata.get(colab_name)
-    except Exception:
-        return None
 
 
 # 1. Load System Prompts
@@ -42,7 +29,7 @@ prompts = {
 
 
 # 2. Initialize Chat Models
-groq_api_key = get_secret("GROQ_API_KEY", "groq_api_key")
+groq_api_key = os.getenv("GROQ_API_KEY")
 
 coder_llm = init_chat_model(
     model="groq:openai/gpt-oss-120b",

@@ -1,7 +1,6 @@
 """3G Multi-Agent Package."""
 
-from lc_tools.langtools import SubAgentSummary, format_input
-
+from .langtools import TOOLS, SubAgentSummary, format_input, load_instruction_file
 from .models import coder_llm, orc_llm, planner_llm, prompts, retry_tool_use_failed
 from .orchestrator import (
     ask_coding_agent_local,
@@ -22,8 +21,10 @@ from .subagents import (
 )
 
 __all__ = [
+    "TOOLS",
     "SubAgentSummary",
     "format_input",
+    "load_instruction_file",
     "prompts",
     "coder_llm",
     "planner_llm",

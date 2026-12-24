@@ -17,12 +17,10 @@ from langchain.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 from langsmith.sandbox import SandboxClient
 
-from lc_tools.langtools import TOOLS, SubAgentSummary
-
+from .langtools import TOOLS, SubAgentSummary
 from .models import (
     BASE_DIR,
     coder_llm,
-    get_secret,
     planner_llm,
     prompts,
     retry_tool_use_failed,
@@ -82,8 +80,8 @@ coding_agent_rwlocal = create_deep_agent(
 )
 
 
-# 3. Remote Sandboxed Coding Deep Agent (initialized when LANGSMITH_API_KEY / langsmith_key is available)
-langsmith_key = get_secret("LANGSMITH_API_KEY", "langsmith_key")
+# 3. Remote Sandboxed Coding Deep Agent (initialized when LANGSMITH_API_KEY is available)
+langsmith_key = os.getenv("LANGSMITH_API_KEY")
 backend = None
 coding_agent_rwsandbox = None
 

@@ -10,10 +10,9 @@
 │   ├── PEDA-instructions.md
 │   ├── LX-instructions.md
 │   └── PM-instructions.md
-├── lc_tools/
-│   └── langtools.py            # TOOLS, format_input, load_instruction_file, SubAgentSummary
 ├── skills/                     # Preserved skill reference files
 ├── three_g_agent/
+│   ├── langtools.py            # TOOLS, format_input, load_instruction_file, SubAgentSummary
 │   ├── models.py               # Pre-initialized prompts, coder_llm, planner_llm, orc_llm, retry_tool_use_failed
 │   ├── subagents.py            # Pre-initialized peda_agent, lx_agent, pm_agent, coding_agent_rwlocal, coding_agent_rwsandbox
 │   ├── orchestrator.py         # Pre-initialized ask_* tools, orc_tools, orc_agent, print_agent_values
@@ -28,18 +27,16 @@
 pip install -r requirements.txt
 ```
 
-Set `GROQ_API_KEY` (and optionally `LANGSMITH_API_KEY` for `coding_agent_rwsandbox`), or store `groq_api_key` / `langsmith_key` in Google Colab secrets.
-
 ## Usage
 
-Run directly as a script:
+Pass your API key directly from the terminal (or set `GROQ_API_KEY` / `LANGSMITH_API_KEY` in your shell; if omitted, `main.py` prompts for `GROQ_API_KEY` in the terminal):
 
 ```bash
-# Single prompt
-python main.py "I want to make a fruits game for kids aged 5-7 about nutrition."
+# Single prompt with API key flag
+python main.py --groq-api-key gsk_... "I want to make a fruits game for kids aged 5-7 about nutrition."
 
 # Interactive multi-turn prompt loop
-python main.py
+python main.py --groq-api-key gsk_...
 ```
 
 Or import the pre-initialized `orc_agent` directly (identical to the notebook):
