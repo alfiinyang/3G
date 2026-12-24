@@ -1,4 +1,9 @@
-google-genai>=2.0.0
-google-antigravity>=0.1.20
+langchain>=1.4.9
+langchain-core>=1.7.5
+langgraph>=1.0.0
+deepagents
+langsmith
+langchain-groq
+langchain-google-genai
+groq
 pydantic>=2.0.0
-PyYAML>=6.0

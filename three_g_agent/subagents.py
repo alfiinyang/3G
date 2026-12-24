@@ -1,472 +1,161 @@
-"""Subagent Management and Definitions for 3G-agent Architecture.
+"""Sub-agent definitions: Pedagogy, Learning Experience, Product Manager, and Coding DeepAgents."""
 
-Four Remote Preloaded Agents:
-1. Orchestrator (parent agent, primary facade)
-2. Pedagogy Engineer Subagent (PEDA: curriculum, learning goals, Bloom objectives)
-3. Learning Experience Engineer Subagent (LX: narrative, scenes, learner journey, tasks)
-4. Software Product Manager Subagent (PM: requirements translation, PRD, technical contracts)
+import os
 
-Key Principles:
-- All agents sit in Antigravity SDK remote environment with preloaded instructions.
-- No skills employed (skills folder kept).
-- All agents share the same environment container across turns (environment = previous_turn.environment_id).
-- Turn ID continuity: every turn captures turn.id and saves it to TurnIdRegistry for that agent,
-  so subsequent turns pass previous_interaction_id = previous_turn.id.
+from deepagents import create_deep_agent
+from deepagents.backends import (
+    CompositeBackend,
+    FilesystemBackend,
+    LocalShellBackend,
+    StateBackend,
+)
+from deepagents.backends.langsmith import LangSmithSandbox
+from langchain.agents import create_agent
+from langchain.agents.middleware import TodoListMiddleware
+from langchain.agents.structured_output import ToolStrategy
+from langchain.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
+from langsmith.sandbox import SandboxClient
+
+from lc_tools.langtools import TOOLS, SubAgentSummary
+
+from .models import (
+    BASE_DIR,
+    coder_llm,
+    get_secret,
+    planner_llm,
+    prompts,
+    retry_tool_use_failed,
+)
+
+# 1. Domain Planning Sub-Agents
+peda_agent = create_agent(
+    model=planner_llm,
+    tools=TOOLS,
+    system_prompt=prompts["pedagogy_engineer"],
+    checkpointer=InMemorySaver(),
+    response_format=ToolStrategy(SubAgentSummary, handle_errors=True),
+    name="pedagogical_agent",
+    middleware=[retry_tool_use_failed],
+)
+
+pm_agent = create_agent(
+    model=planner_llm,
+    tools=TOOLS,
+    system_prompt=prompts["project_manager"],
+    checkpointer=InMemorySaver(),
+    response_format=ToolStrategy(SubAgentSummary, handle_errors=True),
+    name="project_manager",
+    middleware=[retry_tool_use_failed],
+)
+
+lx_agent = create_agent(
+    model=planner_llm,
+    tools=TOOLS,
+    system_prompt=prompts["learning_experience_engineer"],
+    checkpointer=InMemorySaver(),
+    response_format=ToolStrategy(SubAgentSummary, handle_errors=True),
+    name="learning_experience_agent",
+    middleware=[retry_tool_use_failed],
+)
+
+
+# 2. Local Coding Deep Agent
+local_workspace_dir = BASE_DIR / "workspace" / "outputs" / "code_implementation" / "workspace"
+local_src_dir = BASE_DIR / "workspace" / "outputs" / "code_implementation" / "src"
+local_workspace_dir.mkdir(parents=True, exist_ok=True)
+local_src_dir.mkdir(parents=True, exist_ok=True)
+
+coding_agent_rwlocal = create_deep_agent(
+    model=coder_llm,
+    backend=CompositeBackend(
+        default=StateBackend(),
+        routes={
+            "/workspace/": FilesystemBackend(root_dir=str(local_workspace_dir), virtual_mode=True),
+            "/src/": LocalShellBackend(root_dir=str(local_src_dir), virtual_mode=True),
+        },
+    ),
+    middleware=[TodoListMiddleware()],
+    checkpointer=InMemorySaver(),
+    response_format=SubAgentSummary,
+    name="coding_agent_local",
+)
+
+
+# 3. Remote Sandboxed Coding Deep Agent (initialized when LANGSMITH_API_KEY / langsmith_key is available)
+langsmith_key = get_secret("LANGSMITH_API_KEY", "langsmith_key")
+backend = None
+coding_agent_rwsandbox = None
+
+
+@tool(
+    "fetch_file",
+    description="Uploads specific files from the host environment to the LangSmith deep agent sandbox using their source and destination paths.",
+)
+def pull_host_files_to_sandbox(file_mappings: dict) -> str:
+    """Uploads files from the local host environment into the deep agent's sandbox."""
+    if backend is None:
+        return "Error: LangSmith sandbox backend is not initialized."
+    try:
+        upload_list = []
+        for host_path, sandbox_path in file_mappings.items():
+            if not os.path.exists(host_path):
+                return f"Error: Host file {host_path} does not exist."
+            with open(host_path, "rb") as f:
+                content = f.read()
+            upload_list.append((sandbox_path, content))
+
+        backend.upload_files(upload_list)
+        return f"Successfully uploaded {len(upload_list)} files to the sandbox."
+    except Exception as e:
+        return f"Failed to upload files: {str(e)}"
+
+
+@tool(
+    "push_file",
+    description="Downloads specific files or artifacts from the LangSmith deep agent sandbox to the host environment after task completion.",
+)
+def push_sandbox_files_to_host(file_mappings: dict) -> str:
+    """Downloads files from the deep agent's sandbox into the local host environment."""
+    if backend is None:
+        return "Error: LangSmith sandbox backend is not initialized."
+    try:
+        sandbox_paths = list(file_mappings.keys())
+        downloaded_files = backend.download_files(sandbox_paths)
+
+        for sandbox_path, content in downloaded_files:
+            host_path = file_mappings[sandbox_path]
+            host_dir = os.path.dirname(host_path)
+            if host_dir:
+                os.makedirs(host_dir, exist_ok=True)
+            with open(host_path, "wb") as f:
+                f.write(content)
+
+        return f"Successfully downloaded {len(downloaded_files)} files from the sandbox to the host environment."
+    except Exception as e:
+        return f"Failed to download files: {str(e)}"
+
+
+sandbox_system_prompt = """
+You are a sandboxed deep developer agent. Your operational workflow is as follows:
+1. You receive a host file path and specific task instructions delegated from a parent agent.
+2. You must use the 'fetch_file' tool to pull the required source files from the host environment into your isolated sandbox environment.
+3. Execute the assigned development, editing, or analysis tasks strictly inside your sandbox environment.
+4. Once your work is completed and verified, you must use the 'push_file' tool to export the final output artifacts from the sandbox back to the designated host environment path.
 """
 
-from __future__ import annotations
+if langsmith_key:
+    client = SandboxClient(api_key=langsmith_key)
+    ls_sandbox = client.create_sandbox()
+    backend = LangSmithSandbox(sandbox=ls_sandbox)
 
-import logging
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
-
-try:
-    import yaml
-except ImportError:
-    yaml = None
-
-from .agent import ThreeGAgent, ThreeGAgentResponse
-from .config import (
-    AGENT_LEARNING_EXPERIENCE,
-    AGENT_ORCHESTRATOR,
-    AGENT_PEDAGOGY,
-    AGENT_PRODUCT_MANAGER,
-    MODEL_BUILDER,
-    MODEL_DESIGNER,
-    ThreeGAgentConfig,
-    canonicalize_model_name,
-    resolve_lx_agent_id,
-    resolve_pedagogy_agent_id,
-    resolve_pm_agent_id,
-)
-from .environment import EnvironmentStore
-from .initializer import InitializedClient
-from .registry import TurnIdRegistry
-from .skills import SkillLoader
-from .status import TurnStatusReporter
-from .storage import FileStorageManager
-
-logger = logging.getLogger("3G-agent.subagents")
-
-
-# Standard file access tools permitted for design subagents
-FILE_ACCESS_TOOLS = [
-    "file_read", "file_write", "file_create", "list_directory",
-    "read_file", "write_file", "create_file", "list_dir", "view_file",
-    "edit_file", "search_directory", "find_file",
-]
-# Coding / terminal execution tools
-CODING_EXECUTION_TOOLS = [
-    "code_execution", "run_command", "terminal", "bash", "execute_python", "shell"
-]
-
-
-@dataclass
-class SubagentConfig:
-    """Configuration schema for a specialized subagent."""
-    name: str
-    role: str = ""
-    description: str = ""
-    brain: str = ""
-    model: str = ""
-    system_instruction_file: Optional[Path] = None
-    skills_dir: Optional[Path] = None
-    skills: List[str] = field(default_factory=list)
-    tools_allowed: List[str] = field(default_factory=list)
-    tools_disabled: List[str] = field(default_factory=list)
-    output_dir: Path = field(default_factory=lambda: Path("outputs"))
-    lifecycle: str = "on_demand"
-    environment: str = "shared"
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "name": self.name,
-            "role": self.role,
-            "description": self.description,
-            "brain": self.brain,
-            "model": self.model,
-            "system_instruction_file": str(self.system_instruction_file) if self.system_instruction_file else None,
-            "skills_dir": str(self.skills_dir) if self.skills_dir else None,
-            "skills": self.skills,
-            "tools_allowed": self.tools_allowed,
-            "tools_disabled": self.tools_disabled,
-            "output_dir": str(self.output_dir),
-            "lifecycle": self.lifecycle,
-            "environment": self.environment,
-        }
-
-
-class SubagentYamlLoader:
-    """Discovers and parses subagent YAML definitions from a structured directory."""
-
-    @classmethod
-    def _parse_yaml_text(cls, text: str) -> Dict[str, Any]:
-        """Parses YAML text using PyYAML with a resilient fallback parser."""
-        if yaml is not None:
-            return yaml.safe_load(text) or {}
-        # Fallback simple parser if yaml library is unavailable
-        result: Dict[str, Any] = {}
-        current_list_key = None
-        for raw_line in text.splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("- ") and current_list_key:
-                val = line[2:].strip().strip("\"'")
-                result[current_list_key].append(val)
-                continue
-            if ":" in line:
-                key, val = line.split(":", 1)
-                key = key.strip()
-                val = val.strip()
-                if not val:
-                    result[key] = []
-                    current_list_key = key
-                else:
-                    current_list_key = None
-                    if val.lower() == "null" or val == "~":
-                        result[key] = None
-                    elif val.startswith("[") and val.endswith("]"):
-                        items = [x.strip().strip("\"'") for x in val[1:-1].split(",") if x.strip()]
-                        result[key] = items
-                    else:
-                        result[key] = val.strip("\"'")
-        return result
-
-    @classmethod
-    def load_file(cls, yaml_path: Union[str, Path]) -> SubagentConfig:
-        """Loads a single subagent YAML specification file."""
-        p = Path(yaml_path)
-        if not p.is_file():
-            raise FileNotFoundError(f"Subagent YAML definition not found: {p}")
-
-        content = p.read_text(encoding="utf-8")
-        raw = cls._parse_yaml_text(content)
-
-        name = raw.get("name") or p.stem
-        brain = raw.get("brain") or ""
-        model = raw.get("model") or brain
-
-        sys_instr = raw.get("system_instruction_file")
-        sys_instr_path = Path(sys_instr) if sys_instr else None
-
-        skills_dir_raw = raw.get("skills_dir")
-        skills_dir_path = Path(skills_dir_raw) if skills_dir_raw else None
-
-        output_dir_raw = raw.get("output_dir", "outputs")
-        output_dir_path = Path(output_dir_raw)
-
-        tools_sec = raw.get("tools") or {}
-        if isinstance(tools_sec, dict):
-            allowed = tools_sec.get("allowed") or []
-            disabled = tools_sec.get("disabled") or []
-        else:
-            allowed = raw.get("tools_allowed") or []
-            disabled = raw.get("tools_disabled") or []
-
-        return SubagentConfig(
-            name=name,
-            role=raw.get("role", ""),
-            description=raw.get("description", ""),
-            brain=brain,
-            model=model,
-            system_instruction_file=sys_instr_path,
-            skills_dir=skills_dir_path,
-            skills=raw.get("skills") or [],
-            tools_allowed=allowed,
-            tools_disabled=disabled,
-            output_dir=output_dir_path,
-            lifecycle=raw.get("lifecycle", "on_demand"),
-            environment=raw.get("environment", "shared"),
-        )
-
-    @classmethod
-    def load_all(cls, subagents_dir: Union[str, Path] = "./subagents") -> Dict[str, SubagentConfig]:
-        """Loads all YAML subagent definitions found in the specified directory."""
-        dir_path = Path(subagents_dir)
-        configs: Dict[str, SubagentConfig] = {}
-        if not dir_path.is_dir():
-            logger.warning("Subagents directory not found: %s", dir_path)
-            return configs
-
-        for yaml_file in sorted(dir_path.glob("*.yaml")) + sorted(dir_path.glob("*.yml")):
-            try:
-                cfg = cls.load_file(yaml_file)
-                configs[cfg.name] = cfg
-                logger.info("Loaded subagent YAML spec: '%s' from %s", cfg.name, yaml_file.name)
-            except Exception as err:
-                logger.warning("Failed parsing subagent YAML %s: %s", yaml_file, err)
-
-        return configs
-
-
-class PedagogySubagent:
-    """Specialized Pedagogy Engineering Subagent (PEDA).
-
-    Attributes:
-        agent_name: pedagogy_engineer
-        role: Pedagogical Architecture, measurable objectives, curricula
-        output_dir: outputs/pedagogical_design
-        instructions: Preloaded remotely in Antigravity SDK environment
-        skills: No local skills employed
-    """
-
-    def __init__(
-        self,
-        environment_store: EnvironmentStore,
-        client_handle: Optional[InitializedClient] = None,
-        turn_registry: Optional[TurnIdRegistry] = None,
-        skills_dir: Union[str, Path] = "./skills",
-        instructions_file: Union[str, Path, None] = "./instructions/PEDA-instructions.md",
-        output_dir: Union[str, Path] = "./outputs/pedagogical_design",
-        state_dir: Union[str, Path] = "./.3g_agent",
-        brain: str = MODEL_DESIGNER,
-        agent_id: Optional[str] = None,
-    ) -> None:
-        self.brain = brain
-        self.skills_dir = Path(skills_dir)
-        self.instructions_file = Path(instructions_file) if instructions_file else None
-        self.output_dir = Path(output_dir)
-        self.environment = environment_store
-        self.state_dir = Path(state_dir)
-        self.turn_registry = turn_registry or TurnIdRegistry(state_dir=self.state_dir)
-
-        self.tools_allowed = list(FILE_ACCESS_TOOLS)
-        self.tools_disabled = list(CODING_EXECUTION_TOOLS)
-
-        resolved_agent_id = agent_id or resolve_pedagogy_agent_id()
-
-        self.config = ThreeGAgentConfig(
-            agent_name=AGENT_PEDAGOGY,
-            agent_id=resolved_agent_id,
-            model=brain,
-            brain=brain,
-            skills_dir=self.skills_dir,
-            instructions_file=self.instructions_file,
-            output_dir=self.output_dir,
-            state_dir=self.state_dir,
-            tools_allowed=self.tools_allowed,
-            tools_disabled=self.tools_disabled,
-        )
-
-        from .initializer import AgentClientInitializer
-        self.client_handle = client_handle or AgentClientInitializer.initialize(
-            self.config, interactive_prompt=False
-        )
-        # Skills folder kept, but no skills employed
-        self.skill_loader = SkillLoader.empty()
-        self.storage_manager = FileStorageManager(output_dir=self.output_dir)
-
-        self._agent = ThreeGAgent(
-            config=self.config,
-            initialized_client=self.client_handle,
-            skill_loader=self.skill_loader,
-            environment_store=self.environment,
-            storage_manager=self.storage_manager,
-            turn_registry=self.turn_registry,
-            load_local_context=False,
-        )
-
-    def is_tool_allowed(self, tool_name: str) -> bool:
-        """Confirms tool is permitted (file access only, coding tools disabled)."""
-        clean = tool_name.lower().strip()
-        if any(bad in clean for bad in ("code", "exec", "terminal", "bash", "shell", "run")):
-            return False
-        return any(ok in clean for ok in ("file", "read", "write", "create", "list", "dir", "view", "edit"))
-
-    def execute(
-        self,
-        prompt: str,
-        status_reporter: Optional[TurnStatusReporter] = None,
-        show_status: bool = True,
-    ) -> ThreeGAgentResponse:
-        """Executes a pedagogy engineering task in the shared remote environment."""
-        logger.info("Executing Pedagogy Subagent -> %s", self.output_dir)
-        return self._agent.execute(
-            prompt=prompt,
-            save_deliverables_locally=True,
-            status_reporter=status_reporter,
-            show_status=show_status,
-        )
-
-
-class LearningExperienceSubagent:
-    """Specialized Learning Experience Engineering Subagent (LX).
-
-    Attributes:
-        agent_name: learning_experience_engineer
-        role: Learner journey, scenes, narrative, tasks, and interaction contexts
-        output_dir: outputs/learning_experience_design
-        instructions: Preloaded remotely in Antigravity SDK environment
-        skills: No local skills employed
-    """
-
-    def __init__(
-        self,
-        environment_store: EnvironmentStore,
-        client_handle: Optional[InitializedClient] = None,
-        turn_registry: Optional[TurnIdRegistry] = None,
-        skills_dir: Union[str, Path] = "./skills",
-        instructions_file: Union[str, Path, None] = "./instructions/LX-instructions.md",
-        output_dir: Union[str, Path] = "./outputs/learning_experience_design",
-        state_dir: Union[str, Path] = "./.3g_agent",
-        brain: str = MODEL_DESIGNER,
-        agent_id: Optional[str] = None,
-    ) -> None:
-        self.brain = brain
-        self.skills_dir = Path(skills_dir)
-        self.instructions_file = Path(instructions_file) if instructions_file else None
-        self.output_dir = Path(output_dir)
-        self.environment = environment_store
-        self.state_dir = Path(state_dir)
-        self.turn_registry = turn_registry or TurnIdRegistry(state_dir=self.state_dir)
-
-        self.tools_allowed = list(FILE_ACCESS_TOOLS)
-        self.tools_disabled = list(CODING_EXECUTION_TOOLS)
-
-        resolved_agent_id = agent_id or resolve_lx_agent_id()
-
-        self.config = ThreeGAgentConfig(
-            agent_name=AGENT_LEARNING_EXPERIENCE,
-            agent_id=resolved_agent_id,
-            model=brain,
-            brain=brain,
-            skills_dir=self.skills_dir,
-            instructions_file=self.instructions_file,
-            output_dir=self.output_dir,
-            state_dir=self.state_dir,
-            tools_allowed=self.tools_allowed,
-            tools_disabled=self.tools_disabled,
-        )
-
-        from .initializer import AgentClientInitializer
-        self.client_handle = client_handle or AgentClientInitializer.initialize(
-            self.config, interactive_prompt=False
-        )
-        self.skill_loader = SkillLoader.empty()
-        self.storage_manager = FileStorageManager(output_dir=self.output_dir)
-
-        self._agent = ThreeGAgent(
-            config=self.config,
-            initialized_client=self.client_handle,
-            skill_loader=self.skill_loader,
-            environment_store=self.environment,
-            storage_manager=self.storage_manager,
-            turn_registry=self.turn_registry,
-            load_local_context=False,
-        )
-
-    def is_tool_allowed(self, tool_name: str) -> bool:
-        clean = tool_name.lower().strip()
-        if any(bad in clean for bad in ("code", "exec", "terminal", "bash", "shell", "run")):
-            return False
-        return any(ok in clean for ok in ("file", "read", "write", "create", "list", "dir", "view", "edit"))
-
-    def execute(
-        self,
-        prompt: str,
-        status_reporter: Optional[TurnStatusReporter] = None,
-        show_status: bool = True,
-    ) -> ThreeGAgentResponse:
-        """Executes a learning experience engineering task in the shared remote environment."""
-        logger.info("Executing Learning Experience Subagent -> %s", self.output_dir)
-        return self._agent.execute(
-            prompt=prompt,
-            save_deliverables_locally=True,
-            status_reporter=status_reporter,
-            show_status=show_status,
-        )
-
-
-class ProductManagerSubagent:
-    """Specialized Software Product Management Subagent (PM / RT).
-
-    Attributes:
-        agent_name: software_product_manager
-        role: Requirements translation, PRD, component contracts, state flow, verification
-        output_dir: outputs/product_requirements
-        instructions: Preloaded remotely in Antigravity SDK environment
-        skills: No local skills employed
-    """
-
-    def __init__(
-        self,
-        environment_store: EnvironmentStore,
-        client_handle: Optional[InitializedClient] = None,
-        turn_registry: Optional[TurnIdRegistry] = None,
-        skills_dir: Union[str, Path] = "./skills",
-        instructions_file: Union[str, Path, None] = "./instructions/PM-instructions.md",
-        output_dir: Union[str, Path] = "./outputs/product_requirements",
-        state_dir: Union[str, Path] = "./.3g_agent",
-        brain: str = MODEL_BUILDER,
-        agent_id: Optional[str] = None,
-    ) -> None:
-        self.brain = brain
-        self.skills_dir = Path(skills_dir)
-        self.instructions_file = Path(instructions_file) if instructions_file else None
-        self.output_dir = Path(output_dir)
-        self.environment = environment_store
-        self.state_dir = Path(state_dir)
-        self.turn_registry = turn_registry or TurnIdRegistry(state_dir=self.state_dir)
-
-        self.tools_allowed = list(FILE_ACCESS_TOOLS) + list(CODING_EXECUTION_TOOLS)
-        self.tools_disabled: List[str] = []
-
-        resolved_agent_id = agent_id or resolve_pm_agent_id()
-
-        self.config = ThreeGAgentConfig(
-            agent_name=AGENT_PRODUCT_MANAGER,
-            agent_id=resolved_agent_id,
-            model=brain,
-            brain=brain,
-            skills_dir=self.skills_dir,
-            instructions_file=self.instructions_file,
-            output_dir=self.output_dir,
-            state_dir=self.state_dir,
-            tools_allowed=self.tools_allowed,
-            tools_disabled=self.tools_disabled,
-        )
-
-        from .initializer import AgentClientInitializer
-        self.client_handle = client_handle or AgentClientInitializer.initialize(
-            self.config, interactive_prompt=False
-        )
-        self.skill_loader = SkillLoader.empty()
-        self.storage_manager = FileStorageManager(output_dir=self.output_dir)
-
-        self._agent = ThreeGAgent(
-            config=self.config,
-            initialized_client=self.client_handle,
-            skill_loader=self.skill_loader,
-            environment_store=self.environment,
-            storage_manager=self.storage_manager,
-            turn_registry=self.turn_registry,
-            load_local_context=False,
-        )
-
-    def is_tool_allowed(self, tool_name: str) -> bool:
-        return True
-
-    def execute(
-        self,
-        prompt: str,
-        status_reporter: Optional[TurnStatusReporter] = None,
-        show_status: bool = True,
-    ) -> ThreeGAgentResponse:
-        """Executes a software product management / PRD task in the shared remote environment."""
-        logger.info("Executing Product Manager Subagent -> %s", self.output_dir)
-        return self._agent.execute(
-            prompt=prompt,
-            save_deliverables_locally=True,
-            status_reporter=status_reporter,
-            show_status=show_status,
-        )
-
-
-# Backward-compatible aliases
-DesignerSubagent = PedagogySubagent
-PedagogyEngineerSubagent = PedagogySubagent
-LXSubagent = LearningExperienceSubagent
-SoftwareProductManagerSubagent = ProductManagerSubagent
-BuilderSubagent = ProductManagerSubagent
+    coding_agent_rwsandbox = create_deep_agent(
+        model=coder_llm,
+        system_prompt=sandbox_system_prompt,
+        backend=backend,
+        middleware=[TodoListMiddleware()],
+        tools=[pull_host_files_to_sandbox, push_sandbox_files_to_host],
+        checkpointer=InMemorySaver(),
+        response_format=SubAgentSummary,
+        name="coding_agent_sandbox",
+    )

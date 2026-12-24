@@ -1,115 +1,45 @@
-"""3G-agent: Custom Reusable Antigravity Agent Package.
+"""3G Multi-Agent Package."""
 
-Provides an autonomous agent using the Antigravity SDK with:
-- Dedicated skill loading from folders (single skill or group of skills)
-- Remote sandbox execution environment ("environment": "remote")
-- Secure persistence and reuse of Environment IDs across turns
-- Strict separation of parameter collection, model initialization, and execution
-- Full local file accessibility and artifact management
-"""
+from lc_tools.langtools import SubAgentSummary, format_input
 
-from .agent import ThreeGAgent, ThreeGAgentResponse, extract_interaction_text
-from .config import (
-    AGENT_LEARNING_EXPERIENCE,
-    AGENT_ORCHESTRATOR,
-    AGENT_PEDAGOGY,
-    AGENT_PRODUCT_MANAGER,
-    MODEL_BUILDER,
-    MODEL_DESIGNER,
-    MODEL_ORCHESTRATOR,
-    ClientParameterCollector,
-    ThreeGAgentConfig,
-    canonicalize_model_name,
-    resolve_default_agent_id,
-    resolve_lx_agent_id,
-    resolve_orchestrator_agent_id,
-    resolve_pedagogy_agent_id,
-    resolve_pm_agent_id,
+from .models import coder_llm, orc_llm, planner_llm, prompts, retry_tool_use_failed
+from .orchestrator import (
+    ask_coding_agent_local,
+    ask_coding_agent_sandbox,
+    ask_lx_agent,
+    ask_pedagogical_agent,
+    ask_pm_agent,
+    orc_agent,
+    orc_tools,
+    print_agent_values,
 )
-from .creator import AgentCreationResult, AgentCreationSpec, AgentCreator
-from .deletion import AgentDeletionManager, DeletionResult
-from .environment import EnvironmentState, EnvironmentStore
-from .initializer import AgentClientInitializer, InitializedClient, ModelInitializer
-from .orchestrator import OrchestratorResponse, ThreeGOrchestrator, ValidationResult
-from .registry import (
-    AgentRegistry,
-    AgentTurnRecord,
-    ConversationSession,
-    SessionRegistry,
-    TurnIdRegistry,
-    validate_agent_id,
-)
-from .skills import Skill, SkillFile, SkillLoader
-from .status import TurnStatusReporter
-from .storage import FileStorageManager, SavedFile
 from .subagents import (
-    BuilderSubagent,
-    DesignerSubagent,
-    LXSubagent,
-    LearningExperienceSubagent,
-    PedagogyEngineerSubagent,
-    PedagogySubagent,
-    ProductManagerSubagent,
-    SoftwareProductManagerSubagent,
-    SubagentConfig,
-    SubagentYamlLoader,
+    coding_agent_rwlocal,
+    coding_agent_rwsandbox,
+    lx_agent,
+    peda_agent,
+    pm_agent,
 )
 
 __all__ = [
-    "ThreeGAgent",
-    "ThreeGAgentConfig",
-    "ThreeGAgentResponse",
-    "extract_interaction_text",
-    "ThreeGOrchestrator",
-    "OrchestratorResponse",
-    "ValidationResult",
-    "PedagogySubagent",
-    "PedagogyEngineerSubagent",
-    "LearningExperienceSubagent",
-    "LXSubagent",
-    "ProductManagerSubagent",
-    "SoftwareProductManagerSubagent",
-    "DesignerSubagent",
-    "BuilderSubagent",
-    "SubagentConfig",
-    "SubagentYamlLoader",
-    "AGENT_ORCHESTRATOR",
-    "AGENT_PEDAGOGY",
-    "AGENT_LEARNING_EXPERIENCE",
-    "AGENT_PRODUCT_MANAGER",
-    "resolve_orchestrator_agent_id",
-    "resolve_pedagogy_agent_id",
-    "resolve_lx_agent_id",
-    "resolve_pm_agent_id",
-    "MODEL_ORCHESTRATOR",
-    "MODEL_DESIGNER",
-    "MODEL_BUILDER",
-    "canonicalize_model_name",
-    "ClientParameterCollector",
-    "AgentClientInitializer",
-    "ModelInitializer",
-    "InitializedClient",
-    "AgentCreator",
-    "AgentCreationSpec",
-    "AgentCreationResult",
-    "AgentRegistry",
-    "SessionRegistry",
-    "TurnIdRegistry",
-    "AgentTurnRecord",
-    "ConversationSession",
-    "validate_agent_id",
-    "AgentDeletionManager",
-    "DeletionResult",
-    "TurnStatusReporter",
-    "EnvironmentStore",
-    "EnvironmentState",
-    "SkillLoader",
-    "Skill",
-    "SkillFile",
-    "FileStorageManager",
-    "SavedFile",
-    "resolve_default_agent_id",
+    "SubAgentSummary",
+    "format_input",
+    "prompts",
+    "coder_llm",
+    "planner_llm",
+    "orc_llm",
+    "retry_tool_use_failed",
+    "peda_agent",
+    "lx_agent",
+    "pm_agent",
+    "coding_agent_rwlocal",
+    "coding_agent_rwsandbox",
+    "ask_pedagogical_agent",
+    "ask_lx_agent",
+    "ask_pm_agent",
+    "ask_coding_agent_local",
+    "ask_coding_agent_sandbox",
+    "orc_tools",
+    "orc_agent",
+    "print_agent_values",
 ]
-
-__version__ = "3.0.0"
-

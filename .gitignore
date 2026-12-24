@@ -1,17 +1,9 @@
 # ==============================================================================
-# 3G-agent & Antigravity Runtime Artifacts
+# 3G Runtime Outputs & Workspace Artifacts
 # ==============================================================================
-# Local session state & remote environment ID persistence (do NOT commit secrets/IDs)
-.3g_agent/
-.3g_agent*/
-
-# Agent generated deliverables, reports, and downloaded artifacts
+workspace/
 outputs/
-
-# Temporary run/state files
 *.tmp
-
-# Logs
 *.log
 
 # ==============================================================================
@@ -31,15 +23,11 @@ outputs/
 __pycache__/
 *.py[cod]
 *$py.class
-
-# Packaging & distribution
 build/
 dist/
 eggs/
 *.egg-info/
 *.egg
-
-# Testing & Coverage
 .pytest_cache/
 .coverage
 htmlcov/
@@ -52,31 +40,15 @@ htmlcov/
 venv/
 env/
 ENV/
-env.bak/
-venv.bak/
 
 # ==============================================================================
-# IDE & Editor Configurations
+# IDE & OS Artifacts
 # ==============================================================================
 .idea/
 .vscode/
 *.swp
 *.swo
 *~
-
-# ==============================================================================
-# Operating System Artifacts
-# ==============================================================================
-# Windows
 Thumbs.db
-Thumbs.db:encryptable
-ehthumbs.db
-ehthumbs_vista.db
 Desktop.ini
-$RECYCLE.BIN/
-
-# macOS
 .DS_Store
-.AppleDouble
-.LSOverride
-._*
