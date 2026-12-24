@@ -29,7 +29,8 @@ prompts = {
 
 
 # 2. Initialize Chat Models
-groq_api_key = os.getenv("GROQ_API_KEY")
+_raw_groq_key = os.getenv("GROQ_API_KEY")
+groq_api_key = _raw_groq_key.strip().strip("\"'") if _raw_groq_key else None
 
 coder_llm = init_chat_model(
     model="groq:openai/gpt-oss-120b",

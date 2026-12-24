@@ -32,10 +32,11 @@ pip install -r requirements.txt
 Pass your API key directly from the terminal (or set `GROQ_API_KEY` / `LANGSMITH_API_KEY` in your shell; if omitted, `main.py` prompts for `GROQ_API_KEY` in the terminal):
 
 ```bash
-# Single prompt with API key flag
-python main.py --groq-api-key gsk_... "I want to make a fruits game for kids aged 5-7 about nutrition."
+# Choose via flag (--mode agentic | --mode workflow)
+python main.py --mode agentic --groq-api-key gsk_... "I want to make a fruits game for kids aged 5-7 about nutrition."
+python main.py --mode workflow --groq-api-key gsk_... "I want to make a fruits game for kids aged 5-7 about nutrition."
 
-# Interactive multi-turn prompt loop
+# Or omit --mode to be prompted interactively to select agentic vs workflow
 python main.py --groq-api-key gsk_...
 ```
 

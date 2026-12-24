@@ -1,7 +1,6 @@
 """Sequential LangGraph workflow for 3G: Query Rewriter -> Pedagogy -> LX -> PM -> Local Coder -> Summary."""
 
 import argparse
-import getpass
 import os
 import shutil
 import sys
@@ -11,18 +10,26 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel
 
+
+def _clean_key(raw: str) -> str:
+    key = raw.strip().strip("\"'").strip()
+    if key.upper().startswith("GROQ_API_KEY="):
+        key = key.split("=", 1)[1].strip().strip("\"'").strip()
+    return "".join(ch for ch in key if ch.isprintable())
+
+
 # Allow passing --groq-api-key directly from the terminal before models initialize on import
 if "--groq-api-key" in sys.argv:
     _idx = sys.argv.index("--groq-api-key")
     if _idx + 1 < len(sys.argv):
-        os.environ["GROQ_API_KEY"] = sys.argv[_idx + 1]
+        os.environ["GROQ_API_KEY"] = _clean_key(sys.argv[_idx + 1])
 elif (
     __name__ == "__main__"
     and "--help" not in sys.argv
     and "-h" not in sys.argv
-    and not os.getenv("GROQ_API_KEY")
+    and not _clean_key(os.getenv("GROQ_API_KEY", "")).startswith("gsk_")
 ):
-    os.environ["GROQ_API_KEY"] = getpass.getpass("Enter GROQ_API_KEY: ").strip()
+    os.environ["GROQ_API_KEY"] = _clean_key(input("Enter GROQ_API_KEY (gsk_...): "))
 
 from three_g_agent.langtools import SubAgentSummary
 from three_g_agent.models import planner_llm
@@ -95,8 +102,7 @@ def run_pedagogy(state: State) -> dict:
     """Stage 1: Generate the pedagogical plan from the rewritten query."""
     prompt = (
         "MODE: NEW_ARTIFACT\n"
-        f"TASK: {state['rewritten_query']}\n"
-        "Save the complete pedagogical plan under ./workspace/outputs/pedagogical_design/."
+        f"TASK: {state['rewritten_query']}"
     )
     summary: SubAgentSummary = ask_pedagogical_agent.invoke({"query": prompt})
     stage_file = summary.filepaths[0] if summary.filepaths else ""
@@ -111,13 +117,11 @@ def run_pedagogy(state: State) -> dict:
 def run_lx(state: State) -> dict:
     """Stage 2: Transform the pedagogical plan into a learner-experience specification."""
     input_file = state["current_stage_file"]
-    stem = Path(input_file).stem
-    target_path = f"./workspace/outputs/learner_experience_design/{stem}_lx.md"
     prompt = (
         "MODE: NEW_ARTIFACT\n"
         f"INPUT_FILEPATH: {input_file}\n"
-        f"TASK: Read the pedagogical plan at INPUT_FILEPATH and write the complete "
-        f"learner-experience specification to {target_path}."
+        "TASK: Read the pedagogical plan at INPUT_FILEPATH and create the complete "
+        "learner-experience specification."
     )
     summary: SubAgentSummary = ask_lx_agent.invoke({"query": prompt})
     stage_file = summary.filepaths[0] if summary.filepaths else ""
@@ -132,14 +136,11 @@ def run_lx(state: State) -> dict:
 def run_pm(state: State) -> dict:
     """Stage 3: Translate the learner-experience specification into a software engineering PRD."""
     input_file = state["current_stage_file"]
-    stem = Path(input_file).stem.removesuffix("_lx")
-    target_path = f"./workspace/outputs/product_requirements/{stem}_prd.md"
     prompt = (
         "MODE: NEW_ARTIFACT\n"
         f"INPUT_FILEPATH: {input_file}\n"
-        f"TARGET_PATH: {target_path}\n"
         "TASK: Read the learner-experience specification at INPUT_FILEPATH and produce "
-        "the complete 19-section software engineering PRD at TARGET_PATH."
+        "the complete software engineering PRD."
     )
     summary: SubAgentSummary = ask_pm_agent.invoke({"query": prompt})
     stage_file = summary.filepaths[0] if summary.filepaths else ""
