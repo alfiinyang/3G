@@ -19,7 +19,7 @@ TARGET_OUTPUT: ./workspace/outputs/product_requirements/<deliverable_name>.md
 
 - TURN_1_ROUTING:
   - If `MODE: NEW_ARTIFACT`:
-    1. Verify that TARGET_PATH is provided. If missing, immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"`.
+    1. Verify that the source learner-experience specification filepath is provided. If missing, immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"`.
     2. Read the source artifact using `read_file`. Do NOT call `create_file` before `read_file` completes.
     3. Execute the complete deliverable-generation workflow internally.
     4. Create and save the requested deliverable using `create_file`.

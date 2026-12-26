@@ -95,16 +95,21 @@ def create_file(file_path: str, content: str = "", overwrite: bool = False) -> s
     """
     print("Tool called: create_file")
     try:
-        path = _resolve(file_path)
-        if path.suffix.lower() != ".md":
-            return f"Error: only .md files can be created (got '{path.name}')."
-        if path.exists() and not overwrite:
-            return f"Error: '{path}' already exists. Set overwrite=True to replace it."
         try:
+            path = _resolve(file_path)
+            if path.suffix.lower() != ".md":
+                return f"Error: only .md files can be created (got '{path.name}')."
+            if not content or len(content.strip()) < 100:
+                return (
+                    "Error: content is empty or a placeholder stub. "
+                    "You must pass the complete Markdown deliverable in `content`."
+                )
+            if path.exists() and not overwrite:
+                return f"Error: '{path}' already exists. Set overwrite=True to replace it."
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
-        except OSError as exc:
-            return f"Error creating '{path}': {exc}"
+        except (OSError, ValueError) as exc:
+            return f"Error creating '{file_path}': {exc}"
         return f"Created '{path}' ({len(content)} characters)."
     finally:
         print("Tool call completed: create_file")
@@ -127,13 +132,13 @@ def read_file(file_path: str, start_line: int = 1, end_line: int | None = None) 
     """
     print("Tool called: read_file")
     try:
-        path = _resolve(file_path)
-        if not path.is_file():
-            return f"Error: '{path}' does not exist or is not a file."
         try:
+            path = _resolve(file_path)
+            if not path.is_file():
+                return f"Error: '{path}' does not exist or is not a file."
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError as exc:
-            return f"Error reading '{path}': {exc}"
+        except (OSError, ValueError) as exc:
+            return f"Error reading '{file_path}': {exc}"
 
         start = max(start_line, 1) - 1
         end = len(lines) if end_line is None else min(end_line, len(lines))

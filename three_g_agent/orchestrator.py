@@ -10,6 +10,8 @@ from .models import orc_llm, prompts
 from .subagents import (
     coding_agent_rwlocal,
     coding_agent_rwsandbox,
+    local_src_dir,
+    local_workspace_dir,
     lx_agent,
     peda_agent,
     pm_agent,
@@ -59,6 +61,9 @@ def ask_pm_agent(query: str, thread_id: str = "pm_thread") -> str:
 @tool
 def ask_coding_agent_local(query: str, thread_id: str = "coding_local_thread") -> str:
     """Consult the local coding agent to generate game code on the local filesystem."""
+    local_workspace_dir.mkdir(parents=True, exist_ok=True)
+    local_src_dir.mkdir(parents=True, exist_ok=True)
+
     print("[Rate-Limiter] Sleeping for 5 seconds to preserve RPM...")
     time.sleep(5)
 

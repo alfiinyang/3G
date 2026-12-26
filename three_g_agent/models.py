@@ -69,12 +69,21 @@ def retry_tool_use_failed(request: ModelRequest, handler) -> ModelResponse:
             if "tool_use_failed" not in str(e) or attempt == max_retries - 1:
                 raise
 
+            allowed_tools = [getattr(t, "name", str(t)) for t in current_request.tools]
+            if not allowed_tools and current_request.response_format is not None:
+                allowed_tools = ["SubAgentSummary"]
+
+            allowed_hint = (
+                f" You MUST call ONLY: {', '.join(allowed_tools)} (do NOT call any other tool name)."
+                if allowed_tools
+                else ""
+            )
             nudge = SystemMessage(
                 content=(
-                    "FORMAT ERROR: Your previous tool call failed schema validation. "
-                    "Output ONLY the tool call with zero introductory text before it."
+                    "FORMAT ERROR: Your previous tool call failed validation."
+                    f"{allowed_hint} Output ONLY the valid tool call with zero introductory text."
                 )
             )
             current_request = request.override(
-                messages=[*request.messages, nudge]
+                messages=[*current_request.messages, nudge]
             )
