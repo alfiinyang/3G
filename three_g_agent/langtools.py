@@ -2,6 +2,7 @@
 
 Tools:
     - create_file:      create a new Markdown (.md) file
+    - append_file:      append Markdown content to an existing (.md) file
     - read_file:        read the contents of a file
     - edit_file:        replace text in an existing file
     - list_directory:   list the entries of a directory
@@ -77,6 +78,23 @@ def load_instruction_file(file_path: str) -> str:
         return f.read()
 
 
+def _validate_markdown_content(content: str) -> str | None:
+    """Reject empty, stub, or ellipsis-abbreviated Markdown payloads."""
+    stripped = content.strip() if content else ""
+    if len(stripped) < 100:
+        return (
+            "Error: content is empty or a placeholder stub. "
+            "You must pass complete Markdown sections in `content`."
+        )
+    last_line = stripped.splitlines()[-1].strip()
+    if stripped.endswith(("...", "…")) or last_line in {"...", "…"}:
+        return (
+            "Error: content ends with an ellipsis ('...' / '…') truncation. "
+            "Write all assigned sections completely without abbreviating."
+        )
+    return None
+
+
 @tool(
     "create_file",
     description=(
@@ -99,11 +117,9 @@ def create_file(file_path: str, content: str = "", overwrite: bool = False) -> s
             path = _resolve(file_path)
             if path.suffix.lower() != ".md":
                 return f"Error: only .md files can be created (got '{path.name}')."
-            if not content or len(content.strip()) < 100:
-                return (
-                    "Error: content is empty or a placeholder stub. "
-                    "You must pass the complete Markdown deliverable in `content`."
-                )
+            validation_err = _validate_markdown_content(content)
+            if validation_err:
+                return validation_err
             if path.exists() and not overwrite:
                 return f"Error: '{path}' already exists. Set overwrite=True to replace it."
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -113,6 +129,41 @@ def create_file(file_path: str, content: str = "", overwrite: bool = False) -> s
         return f"Created '{path}' ({len(content)} characters)."
     finally:
         print("Tool call completed: create_file")
+
+
+@tool(
+    "append_file",
+    description=(
+        "Append additional Markdown sections `content` to the end of an existing "
+        "Markdown (.md) file at `file_path`."
+    ),
+)
+def append_file(file_path: str, content: str = "") -> str:
+    """Append Markdown sections to the end of an existing `.md` file.
+
+    Args:
+        file_path: Path of the existing `.md` file created in an earlier batch.
+        content: Additional Markdown sections to append to the file.
+    """
+    print("Tool called: append_file")
+    try:
+        try:
+            path = _resolve(file_path)
+            if path.suffix.lower() != ".md":
+                return f"Error: only .md files can be appended to (got '{path.name}')."
+            if not path.is_file():
+                return f"Error: '{path}' does not exist. Create Batch 1 with create_file first."
+            validation_err = _validate_markdown_content(content)
+            if validation_err:
+                return validation_err
+            existing = path.read_text(encoding="utf-8")
+            updated = existing.rstrip() + "\n\n" + content.lstrip("\n")
+            path.write_text(updated, encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            return f"Error appending to '{file_path}': {exc}"
+        return f"Appended {len(content)} characters to '{path}' (total {len(updated)} characters)."
+    finally:
+        print("Tool call completed: append_file")
 
 
 @tool(
@@ -308,7 +359,7 @@ def search_directory(
         print("Tool call completed: search_directory")
 
 
-TOOLS = [create_file, read_file, edit_file, list_directory, search_directory]
+TOOLS = [create_file, append_file, read_file, edit_file, list_directory, search_directory]
 
 def format_input(query: str) -> dict:
   """

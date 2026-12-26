@@ -178,7 +178,7 @@ def run_lx(state: State) -> dict:
 
 
 def run_pm(state: State) -> dict:
-    """Stage 3: Product Manager sub-agent (`read_file` -> `create_file` -> `SubAgentSummary`)."""
+    """Stage 3: Product Manager sub-agent (`read_file` -> `create_file` [01..10] -> `append_file` [11..19] -> `SubAgentSummary`)."""
     input_file = state["current_stage_file"]
     prompt = (
         "MODE: NEW_ARTIFACT\n"

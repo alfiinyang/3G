@@ -6,6 +6,7 @@ tool for its current step rather than all filesystem tools at once.
 """
 
 import os
+import time
 
 from deepagents import create_deep_agent
 from deepagents.backends import (
@@ -41,7 +42,12 @@ from .models import (
 # ---------------------------------------------------------------------------
 # 1. Sequential Tool-Handoff Middleware for Planning Sub-Agents
 # ---------------------------------------------------------------------------
-def make_tool_handoff_middleware(*, requires_read: bool):
+def make_tool_handoff_middleware(
+    *,
+    requires_read: bool,
+    two_batch_sections: tuple[str, str] | None = None,
+    batch_delay: float = 6.0,
+):
     """Create a middleware that enforces deterministic, step-by-step tool handoffs.
 
     At each model call within the current user turn, completed `ToolMessage` outputs
@@ -49,23 +55,22 @@ def make_tool_handoff_middleware(*, requires_read: bool):
     only the current step's tool is bound:
 
     - `NEW_ARTIFACT` mode:
-        * `requires_read=False` (Pedagogy): `create_file` -> `SubAgentSummary`
-        * `requires_read=True`  (LX, PM):   `read_file` -> `create_file` -> `SubAgentSummary`
+        * `requires_read=False` (Pedagogy):
+            `create_file` -> `SubAgentSummary`
+        * `requires_read=True`, single batch (LX):
+            `read_file` -> `create_file` -> `SubAgentSummary`
+        * `requires_read=True`, `two_batch_sections=(batch1, batch2)` (PM):
+            `read_file` -> `create_file` (batch 1) -> [sleep] -> `append_file` (batch 2) -> `SubAgentSummary`
     - `REVISION` mode (all planning sub-agents):
         * `read_file` -> `edit_file` -> `SubAgentSummary`
 
-    Step advancement rules:
-    - A step only advances when its tool output does not start with `"Error:"`,
-      allowing the model to retry (e.g., setting `overwrite=True`) if a call fails.
-    - `SubAgentSummary` (`response_format`) is hidden during `read_file` and
-      `create_file` / `edit_file` steps so the agent cannot exit prematurely.
-    - Fail-safe: after 3 tool errors in the same turn, `SubAgentSummary` is unlocked
-      so the agent can terminate cleanly with `status="FAILED"` instead of looping.
-
     Args:
         requires_read: Whether `NEW_ARTIFACT` mode must read an upstream artifact
-            via `read_file` before writing its deliverable (`True` for LX and PM,
-            `False` for Pedagogy).
+            via `read_file` before writing its deliverable.
+        two_batch_sections: Optional `(batch_1_label, batch_2_label)` tuple splitting
+            large deliverables (such as the 19-section PRD) across `create_file` and
+            `append_file` to stay well below output-token and TPM ceilings.
+        batch_delay: Seconds to sleep before the `append_file` LLM call to manage RPM/TPM.
     """
 
     @wrap_model_call
@@ -93,7 +98,6 @@ def make_tool_handoff_middleware(*, requires_read: bool):
             text = str(msg.content).lstrip()
             if text.startswith(("Error:", "Error ")):
                 return True
-            # Treat a completely empty read_file payload as unusable upstream input
             if msg.name == "read_file" and not text:
                 return True
             return False
@@ -108,36 +112,29 @@ def make_tool_handoff_middleware(*, requires_read: bool):
         write_errors = sum(
             1
             for m in tool_messages
-            if m.name in {"create_file", "edit_file"} and _is_tool_error(m)
+            if m.name in {"create_file", "append_file", "edit_file"} and _is_tool_error(m)
         )
 
-        # Fail-safe exit: if read_file or write tool failed twice in this turn,
+        # Fail-safe exit: if read_file failed twice or write/append failed 3 times,
         # unlock SubAgentSummary so the agent can report NEEDS_CLARIFICATION/FAILED cleanly.
-        if read_errors >= 2 or write_errors >= 2:
+        if read_errors >= 2 or write_errors >= 3:
             print("[Tool Handoff] Tool error threshold reached -> handing off to SubAgentSummary")
             return handler(request.override(tools=[], tool_choice="any"))
 
         # Select sequence based on MODE (REVISION vs NEW_ARTIFACT)
         is_revision = "MODE: REVISION" in latest_user_text.upper()
         needs_read = requires_read or is_revision
+        use_two_batches = bool(two_batch_sections) and not is_revision
         write_tool_name = "edit_file" if is_revision else "create_file"
 
-        # Helper to pick a single registered tool and append a clear step directive
         def _select_tool(name: str) -> list:
             return [t for t in request.tools if getattr(t, "name", None) == name]
 
-        def _with_step_directive(active_tool: str) -> SystemMessage:
+        def _with_step_directive(active_tool: str, extra_instruction: str) -> SystemMessage:
             base_prompt = request.system_message.text if request.system_message else ""
-            if active_tool in {"create_file", "edit_file"}:
-                detail = (
-                    f"Execute all internal stages now and call `{active_tool}` with the COMPLETE, "
-                    "authoritative Markdown deliverable (never write placeholders or stubs)."
-                )
-            else:
-                detail = f"Call `{active_tool}` now to inspect the source artifact."
             directive = (
                 f"\n\n[ACTIVE_STEP_CONSTRAINT]\n"
-                f"For this step, ONLY `{active_tool}` is bound and permitted. {detail}"
+                f"For this step, ONLY `{active_tool}` is bound and permitted. {extra_instruction}"
             )
             return SystemMessage(content=base_prompt + directive)
 
@@ -147,25 +144,65 @@ def make_tool_handoff_middleware(*, requires_read: bool):
             return handler(
                 request.override(
                     tools=_select_tool("read_file"),
-                    system_message=_with_step_directive("read_file"),
-                    response_format=None,  # Hide SubAgentSummary until file is written
-                    tool_choice="read_file",  # Pin function name at Groq API level
+                    system_message=_with_step_directive(
+                        "read_file",
+                        "Call `read_file` now to inspect the source artifact.",
+                    ),
+                    response_format=None,
+                    tool_choice="read_file",
                 )
             )
 
-        # Step 2: Create new Markdown artifact (or edit existing artifact in REVISION mode)
+        # Step 2: Create new Markdown artifact (Batch 1 if two-batch mode, else full document)
         if write_tool_name not in completed_tools:
             print(f"[Tool Handoff] Step -> {write_tool_name}")
+            if use_two_batches and two_batch_sections is not None:
+                batch_1_scope, batch_2_scope = two_batch_sections
+                instruction = (
+                    f"BATCH 1 OF 2: Write ONLY {batch_1_scope} in complete, thorough detail "
+                    f"using `create_file` (set `overwrite=True` if needed). Do NOT write "
+                    f"{batch_2_scope} yet, and NEVER abbreviate with '...' or '…'."
+                )
+            else:
+                instruction = (
+                    f"Execute all internal stages now and call `{write_tool_name}` with the "
+                    "COMPLETE, authoritative Markdown deliverable (never write placeholders, "
+                    "stubs, or '...' / '…' abbreviations)."
+                )
             return handler(
                 request.override(
                     tools=_select_tool(write_tool_name),
-                    system_message=_with_step_directive(write_tool_name),
-                    response_format=None,  # Prevent premature SubAgentSummary before saving
-                    tool_choice=write_tool_name,  # Pin function name at Groq API level
+                    system_message=_with_step_directive(write_tool_name, instruction),
+                    response_format=None,
+                    tool_choice=write_tool_name,
                 )
             )
 
-        # Step 3: Deliverable saved on disk -> expose ONLY SubAgentSummary to finish turn
+        # Step 2b (two-batch mode only): Pause for RPM/TPM, then append Batch 2 via append_file
+        if use_two_batches and two_batch_sections is not None and "append_file" not in completed_tools:
+            if batch_delay > 0:
+                print(
+                    f"[Rate-Limiter] Sleeping for {batch_delay} seconds before Batch 2 "
+                    "(append_file) to preserve RPM/TPM..."
+                )
+                time.sleep(batch_delay)
+            _, batch_2_scope = two_batch_sections
+            print("[Tool Handoff] Step -> append_file")
+            return handler(
+                request.override(
+                    tools=_select_tool("append_file"),
+                    system_message=_with_step_directive(
+                        "append_file",
+                        f"BATCH 2 OF 2: Call `append_file` on the exact same `file_path` you "
+                        f"just created in Batch 1, passing ONLY {batch_2_scope} in complete, "
+                        "thorough detail. NEVER abbreviate with '...' or '…'.",
+                    ),
+                    response_format=None,
+                    tool_choice="append_file",
+                )
+            )
+
+        # Final Step: Deliverable complete on disk -> expose ONLY SubAgentSummary to finish turn
         print("[Tool Handoff] Step -> SubAgentSummary")
         return handler(
             request.override(
@@ -177,15 +214,20 @@ def make_tool_handoff_middleware(*, requires_read: bool):
     return sequential_tool_handoff
 
 
-# Pre-build handoff middlewares for direct-write (Pedagogy) and read-then-write (LX, PM)
+# Pre-build handoff middlewares for Pedagogy, LX (single-write), and PM (2-batch write)
 peda_tool_handoff = make_tool_handoff_middleware(requires_read=False)
-staged_tool_handoff = make_tool_handoff_middleware(requires_read=True)
+lx_tool_handoff = make_tool_handoff_middleware(requires_read=True)
+pm_tool_handoff = make_tool_handoff_middleware(
+    requires_read=True,
+    two_batch_sections=("SECTION_01 through SECTION_10", "SECTION_11 through SECTION_19"),
+    batch_delay=6.0,
+)
 
 
 # ---------------------------------------------------------------------------
 # 2. Domain Planning Sub-Agents
 # ---------------------------------------------------------------------------
-# Pedagogy: create_file -> SubAgentSummary (or read_file -> edit_file -> SubAgentSummary on REVISION)
+# Pedagogy: create_file -> SubAgentSummary
 peda_agent = create_agent(
     model=planner_llm,
     tools=TOOLS,
@@ -196,15 +238,16 @@ peda_agent = create_agent(
     middleware=[peda_tool_handoff, retry_tool_use_failed],
 )
 
-# Product Manager: read_file -> create_file -> SubAgentSummary
+# Product Manager (uses coder_llm = gpt-oss-120b + 2-batch create_file -> append_file):
+# read_file -> create_file (SECTION_01..10) -> append_file (SECTION_11..19) -> SubAgentSummary
 pm_agent = create_agent(
-    model=planner_llm,
+    model=coder_llm,
     tools=TOOLS,
     system_prompt=prompts["project_manager"],
     checkpointer=InMemorySaver(),
     response_format=ToolStrategy(SubAgentSummary, handle_errors=True),
     name="project_manager",
-    middleware=[staged_tool_handoff, retry_tool_use_failed],
+    middleware=[pm_tool_handoff, retry_tool_use_failed],
 )
 
 # Learning Experience: read_file -> create_file -> SubAgentSummary
@@ -215,7 +258,7 @@ lx_agent = create_agent(
     checkpointer=InMemorySaver(),
     response_format=ToolStrategy(SubAgentSummary, handle_errors=True),
     name="learning_experience_agent",
-    middleware=[staged_tool_handoff, retry_tool_use_failed],
+    middleware=[lx_tool_handoff, retry_tool_use_failed],
 )
 
 

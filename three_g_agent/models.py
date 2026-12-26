@@ -36,6 +36,7 @@ coder_llm = init_chat_model(
     model="groq:openai/gpt-oss-120b",
     api_key=groq_api_key,
     temperature=0.1,
+    max_tokens=16384,
     max_retries=6,
 )
 
@@ -44,6 +45,7 @@ planner_llm = init_chat_model(
     api_key=groq_api_key,
     temperature=0.1,
     reasoning_effort="low",
+    max_tokens=16384,
     max_retries=6,
 )
 
@@ -72,6 +74,11 @@ def retry_tool_use_failed(request: ModelRequest, handler) -> ModelResponse:
             allowed_tools = [getattr(t, "name", str(t)) for t in current_request.tools]
             if not allowed_tools and current_request.response_format is not None:
                 allowed_tools = ["SubAgentSummary"]
+
+            print(
+                f"[Retry Middleware] Caught tool_use_failed (attempt {attempt + 1}/{max_retries}); "
+                f"retrying with allowed tools={allowed_tools}..."
+            )
 
             allowed_hint = (
                 f" You MUST call ONLY: {', '.join(allowed_tools)} (do NOT call any other tool name)."
