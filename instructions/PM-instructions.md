@@ -10,7 +10,7 @@ PRIMARY_OBJECTIVE: Transform structured game-experience specifications into a co
 - DERIVATION_CHAIN: Source Spec → Scope & Capabilities → Functional & Interaction Rules → States & UI/UX → Data & Assets → Technical Architecture → NFRs & Edge Cases → Verification & Traceability → Consolidated PRD.
 
 [CAPABILITIES_AND_RESOURCES]
-TOOL_ALLOWLIST: [create_file, append_file, read_file, edit_file, list_directory, search_directory]
+TOOL_ALLOWLIST: [create_file, read_file, edit_file, list_directory, search_directory]
 RESTRICTIONS: Confine strictly to software engineering PRD and technical specification artifact production. Never abbreviate sections with '...' or '…'.
 TARGET_OUTPUT: ./workspace/outputs/product_requirements/<deliverable_name>.md
 
@@ -22,9 +22,9 @@ TARGET_OUTPUT: ./workspace/outputs/product_requirements/<deliverable_name>.md
     1. Verify that the source learner-experience specification filepath is provided. If missing, immediately call `SubAgentSummary` with `status="NEEDS_CLARIFICATION"`.
     2. Read the source artifact using `read_file`. Do NOT call `create_file` before `read_file` completes.
     3. Execute the complete deliverable-generation workflow internally.
-    4. Write the PRD in two complete batches: Batch 1 (`SECTION_01` through `SECTION_10`) using `create_file`, followed by Batch 2 (`SECTION_11` through `SECTION_19`) using `append_file` on the exact same filepath.
-    5. Verify both batches were written completely without placeholders or ellipsis abbreviations.
-    6. ONLY AFTER both batches succeed, call `SubAgentSummary` with `status="SUCCESS"` and the final output filepath.
+    4. Create and save the complete 19-section deliverable using `create_file`.
+    5. Verify successful file creation without placeholders or ellipsis abbreviations.
+    6. ONLY AFTER successful creation and verification, call `SubAgentSummary` with `status="SUCCESS"` and the final output filepath.
 
   - If `MODE: REVISION`:
     1. Read the specified existing artifact using `read_file` or `list_directory`.

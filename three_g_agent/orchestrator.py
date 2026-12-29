@@ -10,6 +10,8 @@ from .models import orc_llm, prompts
 from .subagents import (
     coding_agent_rwlocal,
     coding_agent_rwsandbox,
+    extract_input_filepath,
+    generate_prd_batched,
     local_src_dir,
     local_workspace_dir,
     lx_agent,
@@ -47,11 +49,24 @@ def ask_lx_agent(query: str, thread_id: str = "lx_thread") -> str:
 
 @tool
 def ask_pm_agent(query: str, thread_id: str = "pm_thread") -> str:
-    """Consult the project management agent for translating specifications into behavioral criteria."""
+    """Consult the project management agent for translating specifications into behavioral criteria.
+
+    For `NEW_ARTIFACT` dispatches containing `INPUT_FILEPATH:`, runs the low-TPM batched PRD
+    generator (Groq Prompt Caching + Assistant Prefill continuation + `x-ratelimit-*` header pacing).
+    Falls back to `pm_agent` (`read_file -> edit_file -> SubAgentSummary`) for `MODE: REVISION`.
+    """
     print("[Rate-Limiter] Sleeping for 5 seconds to preserve RPM...")
     time.sleep(5)
 
     print(f"[Tool Call] Starting ask_pm_agent with query: {query[:60]}...")
+    is_revision = "MODE: REVISION" in query.upper()
+    input_filepath = extract_input_filepath(query)
+
+    if not is_revision and input_filepath:
+        summary = generate_prd_batched(lx_filepath=input_filepath, task_instruction=query)
+        print("[Tool Call] Successfully executed ask_pm_agent (batched prefill engine).")
+        return summary
+
     config = {"configurable": {"thread_id": thread_id}}
     response = pm_agent.invoke({"messages": [("user", query)]}, config)
     print("[Tool Call] Successfully executed ask_pm_agent.")

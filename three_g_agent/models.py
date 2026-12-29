@@ -32,11 +32,12 @@ prompts = {
 _raw_groq_key = os.getenv("GROQ_API_KEY")
 groq_api_key = _raw_groq_key.strip().strip("\"'") if _raw_groq_key else None
 
+# Cap max_tokens safely below Groq's 8,000 TPM ceiling so input + max_tokens fits per call
 coder_llm = init_chat_model(
     model="groq:openai/gpt-oss-120b",
     api_key=groq_api_key,
     temperature=0.1,
-    max_tokens=16384,
+    max_tokens=3500,
     max_retries=6,
 )
 
@@ -45,7 +46,7 @@ planner_llm = init_chat_model(
     api_key=groq_api_key,
     temperature=0.1,
     reasoning_effort="low",
-    max_tokens=16384,
+    # max_tokens=16384,
     max_retries=6,
 )
 
