@@ -1,14 +1,17 @@
-"""Sequential LangGraph workflow for 3G: Query Rewriter -> Pedagogy -> LX -> PM -> Local Coder -> Summary.
+"""Sequential LangGraph workflow for 3G: Query Rewriter -> Pedagogy -> LX -> PM -> Antigravity Coder.
 
-Coordinates with the deterministic sequential tool-handoff middleware in `three_g_agent/subagents.py`:
-- Each workflow invocation assigns a fresh `run_id` so sub-agent checkpoint threads start clean.
-- Upstream output paths are resolved and verified on disk before advancing, guaranteeing that
-  the next sub-agent's gated `read_file` first step succeeds deterministically.
+Stage overview:
+1. `rewrite`   (`rewrite_query`): Simplifies the user prompt into a concise spec and creates an isolated `run_id`.
+2. `pedagogy`  (`run_pedagogy`): Generates the pedagogical plan (`create_file` -> `SubAgentSummary`).
+3. `lx`        (`run_lx`): Transforms the pedagogical plan into a learner-experience spec (`read_file` -> `create_file` -> `SubAgentSummary`).
+4. `pm`        (`run_pm`): Generates the 19-section PRD via 3 flat-TPM batches with Prompt Caching, ID Ledger, and Header Pacing.
+5. `coding`    (`run_coding_antigravity`): Final node—mounts the PRD inline into an Antigravity remote sandbox via the
+               Gemini Interactions API, builds the game, downloads generated files to `./workspace/outputs/code_implementation/`,
+               and updates the workflow `State` with the final `SubAgentSummary` and status.
 """
 
 import argparse
 import os
-import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -39,22 +42,14 @@ elif (
 ):
     os.environ["GROQ_API_KEY"] = _clean_key(input("Enter GROQ_API_KEY (gsk_...): "))
 
+from three_g_agent.antigravity_coder import run_coding_antigravity
 from three_g_agent.langtools import SubAgentSummary
 from three_g_agent.models import BASE_DIR, planner_llm
 from three_g_agent.orchestrator import (
-    ask_coding_agent_local,
     ask_lx_agent,
     ask_pedagogical_agent,
     ask_pm_agent,
 )
-from three_g_agent.subagents import local_workspace_dir
-
-# from three_g_agent.subagents import (
-#     coding_agent_rwlocal,
-#     lx_agent,
-#     peda_agent,
-#     pm_agent,
-# )
 
 
 class State(TypedDict, total=False):
@@ -79,7 +74,7 @@ class RewrittenQuery(BaseModel):
 
 
 def _format_summary(stage_label: str, summary: SubAgentSummary) -> str:
-    """Format a stage's `SubAgentSummary` as a fallback status message if the pipeline halts early."""
+    """Format a stage's `SubAgentSummary` into a readable status message."""
     lines = [f"[{stage_label}] Status: {summary.status}"]
     if summary.filepaths:
         lines.append("Files: " + ", ".join(summary.filepaths))
@@ -94,8 +89,8 @@ def _resolve_stage_artifact(summary: SubAgentSummary) -> str:
     """Verify the primary Markdown artifact on disk and return a clean relative POSIX path.
 
     Returning `./workspace/outputs/...` (with forward slashes instead of a Windows
-    `C:\\Users\\...` backslash path) prevents path-escaping errors and sandbox-refusal
-    hallucinations when downstream sub-agents call `read_file`.
+    `C:\\Users\\...` backslash path) prevents path-escaping errors when downstream
+    sub-agents call `read_file`.
     """
     for raw_path in summary.filepaths:
         candidate = Path(raw_path).expanduser().resolve()
@@ -178,7 +173,7 @@ def run_lx(state: State) -> dict:
 
 
 def run_pm(state: State) -> dict:
-    """Stage 3: Product Manager batched PRD stage (Frozen-Prefix Prompt Caching + Assistant Prefill + TPM Header Pacing)."""
+    """Stage 3: Product Manager batched PRD stage (Frozen-Prefix Prompt Caching + ID Ledger + TPM Header Pacing)."""
     input_file = state["current_stage_file"]
     prompt = (
         "MODE: NEW_ARTIFACT\n"
@@ -199,36 +194,6 @@ def run_pm(state: State) -> dict:
     }
 
 
-def run_coding_local(state: State) -> dict:
-    """Stage 4: Local Coding DeepAgent (iterative code build inside `/workspace/` and `/src/`)."""
-    prd_host_path = Path(state["current_stage_file"]).expanduser().resolve()
-    virtual_prd_path = f"/workspace/{prd_host_path.name}"
-    if prd_host_path.is_file():
-        local_workspace_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(prd_host_path, local_workspace_dir / prd_host_path.name)
-
-    prompt = (
-        "MODE: NEW_ARTIFACT\n"
-        f"INPUT_FILEPATH: {virtual_prd_path}\n"
-        "TASK: Read the PRD at INPUT_FILEPATH and implement the complete playable game "
-        "inside /src/ following all specifications and acceptance criteria."
-    )
-    summary: SubAgentSummary = ask_coding_agent_local.invoke({
-        "query": prompt,
-        "thread_id": f"coding_local_{state['run_id']}",
-    })
-    return {
-        "coding_summary": summary,
-        "current_stage_file": summary.filepaths[0] if summary.filepaths else state["current_stage_file"],
-        "status": summary.status,
-    }
-
-
-def run_summary(state: State) -> dict:
-    """Final stage: Notify the user strictly that `coding_local` is complete."""
-    return {"answer": "coding_local is complete."}
-
-
 def route_after_pedagogy(state: State) -> str:
     """Continue to LX only if Pedagogy completed and wrote its artifact on disk."""
     return "lx" if _should_continue(state["pedagogy_summary"], state["current_stage_file"]) else END
@@ -240,25 +205,24 @@ def route_after_lx(state: State) -> str:
 
 
 def route_after_pm(state: State) -> str:
-    """Continue to local coding only if PM completed and wrote its PRD on disk."""
-    return "coding_local" if _should_continue(state["pm_summary"], state["current_stage_file"]) else END
+    """Continue to the final Antigravity coding node only if PM completed and wrote its PRD on disk."""
+    return "coding" if _should_continue(state["pm_summary"], state["current_stage_file"]) else END
 
 
+# Assemble the sequential workflow with `coding` (Antigravity Interactions API) as the final node
 workflow = (
     StateGraph(State)
     .add_node("rewrite", rewrite_query)
     .add_node("pedagogy", run_pedagogy)
     .add_node("lx", run_lx)
     .add_node("pm", run_pm)
-    .add_node("coding_local", run_coding_local)
-    .add_node("summary", run_summary)
+    .add_node("coding", run_coding_antigravity)
     .add_edge(START, "rewrite")
     .add_edge("rewrite", "pedagogy")
     .add_conditional_edges("pedagogy", route_after_pedagogy, {"lx": "lx", END: END})
     .add_conditional_edges("lx", route_after_lx, {"pm": "pm", END: END})
-    .add_conditional_edges("pm", route_after_pm, {"coding_local": "coding_local", END: END})
-    .add_edge("coding_local", "summary")
-    .add_edge("summary", END)
+    .add_conditional_edges("pm", route_after_pm, {"coding": "coding", END: END})
+    .add_edge("coding", END)
     .compile()
 )
 
