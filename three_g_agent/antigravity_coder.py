@@ -13,6 +13,8 @@ creating a named/saved custom agent—to:
 from __future__ import annotations
 
 import io
+import os
+import sys
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -21,19 +23,34 @@ import httpx
 from google import genai
 
 from .langtools import SubAgentSummary
+from .models import load_dotenv_file
 
 # ---------------------------------------------------------------------------
-# Hardcoded Gemini Interactions API Configuration
+# Gemini Interactions API Configuration (API key loaded from .env or GEMINI_API_KEY)
 # ---------------------------------------------------------------------------
-# Replace with your actual Gemini API key string before running the workflow.
-GEMINI_API_KEY = "AIzaSyAj7mDvj0Xjme5Eou7vOAt-Dew-4o4YYoY"
-AGENT = "gemini-4-hydrogen"
+AGENT = "antigravity-preview-09-2026"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CODE_IMPLEMENTATION_DIR = BASE_DIR / "workspace" / "outputs" / "code_implementation"
 
 # Inline environment sources support up to 75 KB per file in the Interactions API.
 MAX_INLINE_PRD_BYTES = 75 * 1024
+
+
+def _resolve_gemini_api_key() -> str:
+    """Resolve `GEMINI_API_KEY` from `.env`, environment variables, or terminal input."""
+    load_dotenv_file()
+    key = (os.getenv("GEMINI_API_KEY") or "").strip().strip("\"'").strip()
+    if not key and sys.stdin.isatty():
+        key = input("Enter GEMINI_API_KEY: ").strip().strip("\"'").strip()
+        if key:
+            os.environ["GEMINI_API_KEY"] = key
+    if not key:
+        raise ValueError(
+            "Missing GEMINI_API_KEY. Add it to `.env`, set the GEMINI_API_KEY environment "
+            "variable, or pass `--gemini-api-key` on the command line."
+        )
+    return key
 
 
 def _format_coding_summary(summary: SubAgentSummary) -> str:
@@ -108,15 +125,11 @@ def run_antigravity_interaction(
         The completed `Interaction` object containing `status`, `environment_id`,
         and `output_text`.
     """
-    if not GEMINI_API_KEY or GEMINI_API_KEY == "YOUR_GEMINI_API_KEY":
-        raise ValueError(
-            "GEMINI_API_KEY in `three_g_agent/antigravity_coder.py` is still set to the "
-            "placeholder 'YOUR_GEMINI_API_KEY'. Replace it with a valid Gemini API key."
-        )
+    api_key = _resolve_gemini_api_key()
 
     # `environment` requires the v1beta Gemini API endpoint
     client = genai.Client(
-        api_key=GEMINI_API_KEY,
+        api_key=api_key,
         http_options={"api_version": "v1beta"},
     )
 
@@ -137,6 +150,11 @@ def run_antigravity_interaction(
         input=coding_prompt,
         environment=environment_config,
         response_format=SubAgentSummary.model_json_schema(),
+        store=True,
+        agent_config={
+            "type": "antigravity",
+            "model": "gemini-4-hydrogen",
+        },
         response_mime_type="application/json",
     )
     print(
@@ -174,10 +192,11 @@ def download_sandbox_snapshot(
         f"files/environment-{environment_id}:download?alt=media"
     )
 
+    api_key = _resolve_gemini_api_key()
     print(f"[Antigravity] Downloading sandbox snapshot for environment '{environment_id}'...")
     response = httpx.get(
         download_url,
-        headers={"x-goog-api-key": GEMINI_API_KEY},
+        headers={"x-goog-api-key": api_key},
         follow_redirects=True,
         timeout=120.0,
     )

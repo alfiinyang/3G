@@ -4,6 +4,7 @@ import argparse
 import importlib
 import os
 import sys
+from pathlib import Path
 
 
 def parse_args():
@@ -21,7 +22,11 @@ def parse_args():
     )
     parser.add_argument(
         "--groq-api-key",
-        help="Groq API key (overrides GROQ_API_KEY environment variable).",
+        help="Groq API key (overrides .env and GROQ_API_KEY environment variable).",
+    )
+    parser.add_argument(
+        "--gemini-api-key",
+        help="Gemini API key for Antigravity coding (overrides .env and GEMINI_API_KEY).",
     )
     parser.add_argument(
         "--langsmith-api-key",
@@ -86,12 +91,28 @@ def resolve_groq_key(cli_key: str | None) -> tuple[str, str]:
 
 
 if __name__ == "__main__":
+    # Preload git-ignored `.env` before resolving API keys
+    env_file = Path(__file__).resolve().parent / ".env"
+    if env_file.is_file():
+        for raw_line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                k, v = k.strip(), clean_api_key(v)
+                if k and v and not os.getenv(k):
+                    os.environ[k] = v
+
     args = parse_args()
     mode = choose_mode(args.mode)
 
     groq_key, key_source = resolve_groq_key(args.groq_api_key)
     os.environ["GROQ_API_KEY"] = groq_key
     print(f"[3G] Using GROQ_API_KEY: {mask_key(groq_key)} [source: {key_source}]")
+
+    if args.gemini_api_key:
+        os.environ["GEMINI_API_KEY"] = clean_api_key(args.gemini_api_key)
+    elif mode == "workflow" and not clean_api_key(os.getenv("GEMINI_API_KEY", "")):
+        os.environ["GEMINI_API_KEY"] = clean_api_key(input("Enter GEMINI_API_KEY: "))
 
     if args.langsmith_api_key:
         os.environ["LANGSMITH_API_KEY"] = clean_api_key(args.langsmith_api_key)

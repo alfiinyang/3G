@@ -5,9 +5,9 @@ Stage overview:
 2. `pedagogy`  (`run_pedagogy`): Generates the pedagogical plan (`create_file` -> `SubAgentSummary`).
 3. `lx`        (`run_lx`): Transforms the pedagogical plan into a learner-experience spec (`read_file` -> `create_file` -> `SubAgentSummary`).
 4. `pm`        (`run_pm`): Generates the 19-section PRD via 3 flat-TPM batches with Prompt Caching, ID Ledger, and Header Pacing.
-5. `coding`    (`run_coding_local_antigravity`): Final node—runs the Antigravity SDK locally via `LocalAgentConfig`
-               with OS command sandboxing (`enable_sandbox=True`) and `response_schema=SubAgentSummary`, writing the
-               game directly into `./workspace/outputs/code_implementation/game/` and updating the workflow `State`.
+5. `coding`    (`run_coding`): Final node—calls `run_local_antigravity_agent` (`LocalAgentConfig` with `enable_sandbox=True`
+               and `response_schema=SubAgentSummary`), writing the game directly into `./workspace/outputs/code_implementation/game/`
+               and updating the workflow `State` identically to the upstream nodes.
                (`three_g_agent/antigravity_coder.py` is preserved alongside it for remote Interactions API runs.)
 """
 
@@ -30,22 +30,39 @@ def _clean_key(raw: str) -> str:
     return "".join(ch for ch in key if ch.isprintable())
 
 
-# Allow passing --groq-api-key directly from the terminal before models initialize on import
-if "--groq-api-key" in sys.argv:
-    _idx = sys.argv.index("--groq-api-key")
-    if _idx + 1 < len(sys.argv):
-        os.environ["GROQ_API_KEY"] = _clean_key(sys.argv[_idx + 1])
-elif (
-    __name__ == "__main__"
-    and "--help" not in sys.argv
-    and "-h" not in sys.argv
-    and not _clean_key(os.getenv("GROQ_API_KEY", "")).startswith("gsk_")
-):
-    os.environ["GROQ_API_KEY"] = _clean_key(input("Enter GROQ_API_KEY (gsk_...): "))
+def _preload_dotenv_and_cli_keys() -> None:
+    """Load `.env` and CLI key overrides before `three_g_agent.models` initializes LLMs."""
+    env_file = Path(__file__).resolve().parent / ".env"
+    if env_file.is_file():
+        for raw_line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k, v = k.strip(), _clean_key(v)
+            if k and v and not os.getenv(k):
+                os.environ[k] = v
+
+    for flag, env_var in (("--groq-api-key", "GROQ_API_KEY"), ("--gemini-api-key", "GEMINI_API_KEY")):
+        if flag in sys.argv:
+            idx = sys.argv.index(flag)
+            if idx + 1 < len(sys.argv):
+                os.environ[env_var] = _clean_key(sys.argv[idx + 1])
+
+    if (
+        __name__ == "__main__"
+        and "--help" not in sys.argv
+        and "-h" not in sys.argv
+        and not _clean_key(os.getenv("GROQ_API_KEY", "")).startswith("gsk_")
+    ):
+        os.environ["GROQ_API_KEY"] = _clean_key(input("Enter GROQ_API_KEY (gsk_...): "))
+
+
+_preload_dotenv_and_cli_keys()
 
 # Remote Interactions API coder is preserved in `three_g_agent.antigravity_coder`
 # from three_g_agent.antigravity_coder import run_coding_antigravity
-from three_g_agent.antigravity_local_coder import run_coding_local_antigravity
+from three_g_agent.antigravity_local_coder import run_local_antigravity_agent
 from three_g_agent.langtools import SubAgentSummary
 from three_g_agent.models import BASE_DIR, planner_llm
 from three_g_agent.orchestrator import (
@@ -197,6 +214,18 @@ def run_pm(state: State) -> dict:
     }
 
 
+def run_coding(state: State) -> dict:
+    """Stage 4 (Final Node): Local sandboxed Antigravity coding agent (`LocalAgentConfig`, `enable_sandbox=True`)."""
+    summary: SubAgentSummary = run_local_antigravity_agent(state["current_stage_file"])
+    primary_file = summary.filepaths[0] if summary.filepaths else state.get("current_stage_file", "")
+    return {
+        "coding_summary": summary,
+        "current_stage_file": primary_file,
+        "status": summary.status,
+        "answer": _format_summary("Antigravity Local Coding", summary),
+    }
+
+
 def route_after_pedagogy(state: State) -> str:
     """Continue to LX only if Pedagogy completed and wrote its artifact on disk."""
     return "lx" if _should_continue(state["pedagogy_summary"], state["current_stage_file"]) else END
@@ -219,7 +248,7 @@ workflow = (
     .add_node("pedagogy", run_pedagogy)
     .add_node("lx", run_lx)
     .add_node("pm", run_pm)
-    .add_node("coding", run_coding_local_antigravity)
+    .add_node("coding", run_coding)
     .add_edge(START, "rewrite")
     .add_edge("rewrite", "pedagogy")
     .add_conditional_edges("pedagogy", route_after_pedagogy, {"lx": "lx", END: END})
@@ -239,7 +268,11 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--groq-api-key",
-        help="Groq API key (overrides GROQ_API_KEY environment variable).",
+        help="Groq API key (overrides .env and GROQ_API_KEY environment variable).",
+    )
+    parser.add_argument(
+        "--gemini-api-key",
+        help="Gemini API key for the Antigravity coding node (overrides .env and GEMINI_API_KEY).",
     )
     args = parser.parse_args()
 

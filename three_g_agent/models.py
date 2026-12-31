@@ -14,6 +14,25 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 INST_PATH = BASE_DIR / "instructions"
 
 
+def load_dotenv_file(dotenv_path: Path | None = None) -> None:
+    """Load `KEY=VALUE` pairs from the project's git-ignored `.env` file into `os.environ`."""
+    env_file = dotenv_path or (BASE_DIR / ".env")
+    if not env_file.is_file():
+        return
+    for raw_line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip("\"'").strip()
+        if key and value and not os.getenv(key):
+            os.environ[key] = value
+
+
+load_dotenv_file()
+
+
 # 1. Load System Prompts
 prompt_files = {
     "pedagogy_engineer": "PEDA-instructions.md",
@@ -28,7 +47,7 @@ prompts = {
 }
 
 
-# 2. Initialize Chat Models
+# 2. Initialize Chat Models (resolved from .env, GROQ_API_KEY env var, or CLI flag)
 _raw_groq_key = os.getenv("GROQ_API_KEY")
 groq_api_key = _raw_groq_key.strip().strip("\"'") if _raw_groq_key else None
 
