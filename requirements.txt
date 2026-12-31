@@ -6,6 +6,7 @@ langsmith
 langchain-groq
 langchain-google-genai
 google-genai>=2.9.0
+google-antigravity>=0.1.20
 groq
 httpx
 pydantic>=2.0.0

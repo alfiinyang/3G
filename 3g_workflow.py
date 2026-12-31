@@ -5,9 +5,10 @@ Stage overview:
 2. `pedagogy`  (`run_pedagogy`): Generates the pedagogical plan (`create_file` -> `SubAgentSummary`).
 3. `lx`        (`run_lx`): Transforms the pedagogical plan into a learner-experience spec (`read_file` -> `create_file` -> `SubAgentSummary`).
 4. `pm`        (`run_pm`): Generates the 19-section PRD via 3 flat-TPM batches with Prompt Caching, ID Ledger, and Header Pacing.
-5. `coding`    (`run_coding_antigravity`): Final node—mounts the PRD inline into an Antigravity remote sandbox via the
-               Gemini Interactions API, builds the game, downloads generated files to `./workspace/outputs/code_implementation/`,
-               and updates the workflow `State` with the final `SubAgentSummary` and status.
+5. `coding`    (`run_coding_local_antigravity`): Final node—runs the Antigravity SDK locally via `LocalAgentConfig`
+               with OS command sandboxing (`enable_sandbox=True`) and `response_schema=SubAgentSummary`, writing the
+               game directly into `./workspace/outputs/code_implementation/game/` and updating the workflow `State`.
+               (`three_g_agent/antigravity_coder.py` is preserved alongside it for remote Interactions API runs.)
 """
 
 import argparse
@@ -42,7 +43,9 @@ elif (
 ):
     os.environ["GROQ_API_KEY"] = _clean_key(input("Enter GROQ_API_KEY (gsk_...): "))
 
-from three_g_agent.antigravity_coder import run_coding_antigravity
+# Remote Interactions API coder is preserved in `three_g_agent.antigravity_coder`
+# from three_g_agent.antigravity_coder import run_coding_antigravity
+from three_g_agent.antigravity_local_coder import run_coding_local_antigravity
 from three_g_agent.langtools import SubAgentSummary
 from three_g_agent.models import BASE_DIR, planner_llm
 from three_g_agent.orchestrator import (
@@ -209,14 +212,14 @@ def route_after_pm(state: State) -> str:
     return "coding" if _should_continue(state["pm_summary"], state["current_stage_file"]) else END
 
 
-# Assemble the sequential workflow with `coding` (Antigravity Interactions API) as the final node
+# Assemble the sequential workflow with `coding` (LocalAgentConfig + enable_sandbox=True) as the final node
 workflow = (
     StateGraph(State)
     .add_node("rewrite", rewrite_query)
     .add_node("pedagogy", run_pedagogy)
     .add_node("lx", run_lx)
     .add_node("pm", run_pm)
-    .add_node("coding", run_coding_antigravity)
+    .add_node("coding", run_coding_local_antigravity)
     .add_edge(START, "rewrite")
     .add_edge("rewrite", "pedagogy")
     .add_conditional_edges("pedagogy", route_after_pedagogy, {"lx": "lx", END: END})

@@ -26,8 +26,8 @@ from .langtools import SubAgentSummary
 # Hardcoded Gemini Interactions API Configuration
 # ---------------------------------------------------------------------------
 # Replace with your actual Gemini API key string before running the workflow.
-GEMINI_API_KEY = "YOUR_GEMINI_API_KEY"
-AGENT = "antigravity-preview-09-2026"
+GEMINI_API_KEY = "AIzaSyAj7mDvj0Xjme5Eou7vOAt-Dew-4o4YYoY"
+AGENT = "gemini-4-hydrogen"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CODE_IMPLEMENTATION_DIR = BASE_DIR / "workspace" / "outputs" / "code_implementation"
@@ -130,10 +130,14 @@ def run_antigravity_interaction(
     )
 
     print(f"[Antigravity] Starting remote sandbox coding interaction ({AGENT})...")
+    # In google-genai's Interactions API, `response_format` expects a JSON Schema dict
+    # (via `SubAgentSummary.model_json_schema()`) paired with `response_mime_type="application/json"`.
     interaction = client.interactions.create(
         agent=AGENT,
         input=coding_prompt,
         environment=environment_config,
+        response_format=SubAgentSummary.model_json_schema(),
+        response_mime_type="application/json",
     )
     print(
         f"[Antigravity] Interaction finished | status={interaction.status} | "
@@ -318,11 +322,21 @@ def run_coding_antigravity(state: dict[str, Any]) -> dict[str, Any]:
                 "answer": _format_coding_summary(summary),
             }
 
-        # Substep 4: Record SUCCESS state update matching the upstream workflow node schema
+        # Substep 4: Parse structured SubAgentSummary from `interaction.output_text` when present,
+        # overriding `filepaths` with the verified local host paths extracted from the snapshot.
+        agent_bullets: list[str] = []
+        if getattr(interaction, "output_text", None):
+            try:
+                parsed = SubAgentSummary.model_validate_json(interaction.output_text)
+                agent_bullets = list(parsed.bullet_points)
+            except Exception:
+                pass
+
         summary = SubAgentSummary(
             status="SUCCESS",
             filepaths=saved_files,
-            bullet_points=[
+            bullet_points=agent_bullets
+            or [
                 f"Implemented game in Antigravity sandbox (env={interaction.environment_id}).",
                 f"Downloaded {len(saved_files)} generated file(s) to ./workspace/outputs/code_implementation/.",
             ],
